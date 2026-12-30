@@ -1,8 +1,8 @@
-# StaffOS 1.0.0
+# StaffOS 1.1.0 — Panel overhaul
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This is the cumulative source release implementing the planned 0.1.0–1.0.0 feature set. It is not seven separately compiled historical builds.
+This release includes all StaffOS 1.0.0 workflows and upgrades the Discord interfaces. Existing server configuration, staff records, role mappings, quotas, and application history remain compatible. No database migration, reset, new bot token, or new environment variables are required.
 
 ## Start here — Railway (recommended)
 
@@ -20,7 +20,7 @@ This is the cumulative source release implementing the planned 0.1.0–1.0.0 fea
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.0.0 ready" and "Registered five guild/global commands" in deployment logs. This is a worker bot, not a website; it does not need a public URL.
+7. Deploy **one replica**. Look for "StaffOS 1.1.0 ready" and "Registered five guild/global commands" in deployment logs. This is a worker bot, not a website; it does not need a public URL.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's commands with its five commands at startup.
@@ -45,14 +45,20 @@ Edit .env before starting. For local single-process testing, leave DATABASE_URL 
 | /apply | Members | Browse open positions, submit applications, check status |
 | /help | Everyone | Basic navigation and help |
 
-Every workflow is accessible through menus, buttons and forms. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
+Every workflow is accessible through menus, buttons and forms. Management has direct category buttons, filtered inbox and lists. Staff have direct task, leave, training, shift and history buttons. Record lists show visible summaries and page controls. Saving an action refreshes the relevant panel instead of opening a separate confirmation page. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
+
+## Guided setup (new in 1.1.0)
+
+Run /setup → **Start guided setup**. The five screens are Staff roles → Management roles → Features → Channels → Review & launch. Each screen saves changes immediately. You can leave and resume without losing settings. Existing servers can open **Guided setup** from Server settings. Optional channel destinations can be skipped.
+
+In Role settings, choose **Set weekly quotas**, select a named metric, then enter its target. 0 removes the quota. No metric syntax is necessary; Advanced bulk edit remains optional. Management and trial status can be toggled from the role detail panel.
 
 ## Your first 10 minutes — setup checklist
 
 - /setup → **Add staff roles**: select existing Discord roles (up to 25).
-- **Choose managers**: explicitly choose supervising roles. This is additive; disable a manager individually in role settings.
+- **Choose managers**: explicitly select supervising roles from the configured roles. Selecting a new list replaces the prior manager selection, and Use owner only clears manager access. Individual roles can also be toggled.
 - **Role settings**: set rank (higher is senior), department, manager access, trial status and role responsibilities. Example: Helper rank 10, Moderator rank 20, Admin rank 30 with manager enabled, Head Admin rank 40; department General or Moderation. Department "*" can supervise lower-ranked roles across departments.
-- Role settings → **Edit quotas**: enter one metric=number per line using the keys below. Zero or omitted means no quota.
+- Role settings → **Set weekly quotas**: select a named metric, enter its weekly target, and save. Zero removes the target. Optional advanced bulk edit accepts the old metric=number format.
 - Role settings → **Staffing target**: optional minimum number of active staff in that role. Daily management alerts highlight unfilled targets.
 - **Modules**: turn off what your server does not use. Voice tracking is off by default.
 - **Channels**: choose a private management text channel for aggregate reports, category for native tickets, and a text channel for a public application/support panel. You can skip these if not needed.
@@ -134,6 +140,14 @@ Rules & handbook → Export configuration provides a JSON file containing portab
 - Reports use stored roster/role history and current configured quota targets at capture time. Changing quota definitions mid-week affects the snapshot; schedule changes at week boundaries. Missing weeks while offline are not invented.
 - StaffOS's automation rules are configurable presets (promotion, strikes, trial, leave and alerts), not arbitrary user-executable scripting.
 - Public Discord permissions, bot installation, API behavior and token errors must be verified in your own Discord test server.
+
+## Upgrading from 1.0.0
+
+1. Back up your database or persistent file.
+2. Extract this release into the existing StaffOS Git repository (replace the source and package files; preserve deployment secrets and database).
+3. Redeploy the current Railway service. Keep DISCORD_TOKEN, DATABASE_URL and any existing variables unchanged.
+4. Run /manage, /staff or /setup to see the redesigned panels. The old public application/support panel can still respond, but repost it via Settings → Channels → Post public panel if you want the new appearance.
+5. Verify the test-server checklist before using new panels in production.
 
 ## Local validation
 

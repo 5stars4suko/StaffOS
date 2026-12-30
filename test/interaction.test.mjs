@@ -83,4 +83,28 @@ test('mock Discord interaction workflow, including permissions and durable state
   good(await modal(ownerId,'m_reportresolve',[report.id],{reason:'Reviewed'}));
   assert.equal((await state()).ownReports[report.id].status,'resolved');
 });
+test('guided setup, visual quota editor, filters and direct actions',async()=>{
+  let p=await click(ownerId,'wizard',[1]);good(p);assert(p.payload.embeds[0].title.includes('1 / 5'));
+  p=await click(ownerId,'wizard',[2]);good(p);assert(p.payload.embeds[0].title.includes('2 / 5'));
+  good(await click(ownerId,'setmanagers',['wizard'],[managerRole]));
+  assert((await state()).config.roles[managerRole].manager);
+  p=await click(ownerId,'toggle',['wizard'],['voice']);good(p);assert(p.payload.embeds[0].title.includes('3 / 5'));
+  assert((await state()).config.modules.voice);
+  good(await click(ownerId,'toggle',['wizard'],['voice']));
+  assert(!(await state()).config.modules.voice);
+  p=await click(ownerId,'setchannel',['ticketCategory','wizard'],[cat]);good(p);assert(p.payload.embeds[0].title.includes('4 / 5'));
+  p=await click(ownerId,'editquota',[roleId]);good(p);assert(p.payload.embeds[0].title.includes('quotas'));
+  p=await click(ownerId,'quotametric',[roleId],['manual']);assert(p.modal);assert(p.modal.custom_id==='so|m_metric|'+roleId+'|manual');
+  p=await modal(ownerId,'m_metric',[roleId,'manual'],{target:'12'});good(p);assert(p.payload.embeds[0].title.includes('quotas'));assert(p.payload.content.includes('12'));assert.equal((await state()).config.roles[roleId].quotas.manual,12);
+  good(await modal(ownerId,'m_metric',[roleId,'manual'],{target:'0'}));assert.equal((await state()).config.roles[roleId].quotas.manual,undefined);
+  p=await click(managerId,'taskpick');good(p);assert(p.payload.embeds[0].title.includes('Assign a task'));
+  p=await click(managerId,'taskpickselect',[],[staffId]);assert(p.modal?.custom_id==='so|m_task|'+staffId);
+  p=await click(managerId,'filterlist',['tasks'],['completed']);good(p);assert(p.payload.embeds[0].description.includes('Completed'));
+  p=await click(managerId,'page',['tasks',0,'completed']);good(p);assert(p.payload.embeds[0].description.includes('Completed'));
+  p=await click(managerId,'credit',[staffId]);good(p);assert(p.payload.embeds[0].title.includes('Verified'));
+  p=await click(managerId,'creditmetric',[staffId],['manual']);assert(p.modal?.custom_id==='so|m_creditqty|'+staffId+'|manual');
+  p=await modal(managerId,'m_creditqty',[staffId,'manual'],{amount:'2',reason:'Evidence verified'});good(p);assert(p.payload.embeds[0].title.includes('Staff profile'));
+  p=await click(applicantId,'wizard',[1]);assert(p.payload.embeds[0].title.includes('Unable'));
+  p=await click(managerId,'inboxfilter',[],['task']);good(p);assert(p.payload.embeds[0].description.includes('Assignments'));
+});
 test.after(async()=>{await fs.rm(file,{force:true});await fs.rmdir(root);});

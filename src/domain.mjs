@@ -144,7 +144,7 @@ export function inbox(s,scope,actor) {
   const person=uid=>canPerson(s,scope,uid,actor);
   if(s.config.modules.applications) for(const a of Object.values(s.applications)) if(['pending','interview','evaluated'].includes(a.status)&&a.uid!==actor&&canRole(s,scope,a.role)) result.push({kind:'app',id:a.id,label:'Application: '+a.position,detail:a.status});
   if(s.config.modules.leave) for(const l of Object.values(s.leave)) if(l.status==='pending'&&person(l.uid)) result.push({kind:'leave',id:l.id,label:'Inactivity request',detail:l.from+' to '+l.to});
-  if(s.config.modules.discipline) for(const r of Object.values(s.ownReports)) if(r.status==='pending'&&r.reporter!==actor&&(scope.global||person(r.target))) result.push({kind:'report',id:r.id,label:'Staff misconduct report',detail:'Pending review'});
+  if(s.config.modules.discipline) for(const r of Object.values(s.ownReports)) if(r.status==='pending'&&r.reporter!==actor&&r.target!==actor&&(scope.global||person(r.target))) result.push({kind:'report',id:r.id,label:'Staff misconduct report',detail:'Pending review'});
   if(s.config.modules.reviews) for(const [uid,r] of Object.entries(s.staff)) if(r.active&&person(uid)){
     if(r.trial?.status==='active'&&r.trial.due<=date()) result.push({kind:'person',id:uid,label:'Trial ended',detail:uid});
     const next=nextRole(s,r.role);

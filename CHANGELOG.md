@@ -1,5 +1,20 @@
 # StaffOS Roadmap & Release Notes
 
+## 1.1.0 — Interactive panel overhaul
+
+- Five-step setup wizard with progress, current selections, a launch summary and feature/channel setup.
+- Management center with direct category buttons, live counts, scope-aware buttons and filtered inbox.
+- Personal staff dashboard with progress bars, task and training counts, quick leave forms and shift tools.
+- User-readable paginated lists with record summaries, filters, refresh buttons, status indicators and better navigation.
+- Quota editor uses a named metric selector and numeric target modal; advanced bulk editing remains available.
+- Management access uses only configured roles and supports owner-only mode. Role trial and manager toggles are one click.
+- Task assignment and manual credits use direct selection flows. Saved actions return to an updated relevant panel with confirmation.
+- New branded public panel, improved error recovery, and green/amber/red status accents.
+- Deduplicated inbox recommendations and excluded misconduct reports against the reviewing user.
+- Compatible with the existing 1.0.0 database schema; no new variables.
+- 16 automated tests passed (unit tests and mocked Discord interactions). Live Discord/Railway/production PostgreSQL remain unverified in this environment.
+
+
 ## 1.0.0 — Cumulative release
 
 The following milestones describe the implemented feature groups included in this single release. They are not claims that older standalone versions were separately distributed.
