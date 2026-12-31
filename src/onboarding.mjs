@@ -7,7 +7,7 @@ export const SMART_NAMES={reportsChannel:'Private staff report channel',ticketCa
 const roleWords=/(^|[^a-z])(owner|co[ -]?owner|head[ -]?(?:admin|mod)|admin(?:istrator)?s?|moderators?|mods?|helpers?|staff|management|manager|supervisor|support team|trial[ -]?(?:admin|mod)|community manager)([^a-z]|$)/i;
 const skipWords=/(ping|notification|notify|former|retired|ex[- ]staff|staff alumni|staff bot|bot staff|applicant|application)/i;
 const managerWords=/(owner|administrator|admin|head|manager|management|supervisor|lead)/i;
-const normalized=x=>String(x??'').replace(/[_-]/g,' ').toLowerCase();
+const normalized=x=>String(x??'').replace(/[^a-z0-9]+/gi,' ').trim().toLowerCase();
 export function detectStructure(guild,s,flags={}){
   const roles=[...(guild.roles?.cache?.values?.()??[])].filter(r=>r.id!==guild.id&&!r.managed&&roleWords.test(normalized(r.name))&&!skipWords.test(normalized(r.name))).sort((a,b)=>b.position-a.position).slice(0,25).map(r=>({id:r.id,name:r.name,rank:Math.max(1,r.position),manager:managerWords.test(r.name),tracked:!!s.config.roles[r.id]}));
   const found={};
@@ -15,12 +15,12 @@ export function detectStructure(guild,s,flags={}){
   const everyone=guild.roles?.everyone;
   const hasFlag=(ch,perm)=>{try{const perms=ch.permissionsFor(everyone);return perms?!!perms.has(perm):null;}catch{return null;}};
   if(everyone&&flags.ViewChannel!==undefined){
-    const reports=channels.filter(c=>c.type===0&&/(staff|management|admin|moderation).*(report|log)|(report|log).*(staff|management|admin|moderation)/i.test(normalized(c.name))&&hasFlag(c,flags.ViewChannel)===false)[0];
-    const panel=channels.filter(c=>c.type===0&&/(^|\s)(staff applications?|apply for staff|staff apply|support tickets?|open ticket|application panel)(\s|$)/i.test(normalized(c.name))&&hasFlag(c,flags.ViewChannel)===true)[0];
+    const reports=channels.filter(c=>c.type===0&&/(staff|management|admin|moderation|mod).*(report|log)|(report|log).*(staff|management|admin|moderation|mod)/i.test(normalized(c.name))&&hasFlag(c,flags.ViewChannel)===false)[0];
+    const panel=channels.filter(c=>c.type===0&&/(^|\s)(staff applications?|apply for staff|staff apply|staff recruitment|support tickets?|open ticket|applications? panel)(\s|$)/i.test(normalized(c.name))&&hasFlag(c,flags.ViewChannel)===true)[0];
     if(reports)found.reportsChannel={id:reports.id,name:reports.name};if(panel)found.publicPanel={id:panel.id,name:panel.name};
   }
   const category=channels.find(c=>c.type===4&&/(^|\s)(tickets?|support|help desk)(\s|$)/i.test(normalized(c.name)));if(category)found.ticketCategory={id:category.id,name:category.name};
-  for(const k of Object.keys(found))if(s.config[k])delete found[k];
+  for(const k of Object.keys(found))if(channelStatus(guild,s,k,flags).valid)delete found[k];
   return {roles,channels:found};
 }
 export function smartPanel(s,suggestions){
@@ -59,32 +59,127 @@ export function gettingStarted(s){
     f('Recommended next step',next?next.title:'Everything in your enabled workflow is ready.')
   ],[...(next?[row(primary(next.title,...next.route))]:[]),row(button('Learn with a demo','practice','task',1),button('Feature settings','modules'),button('Management home','manage'))]);
 }
-export function home(s,scope,uid,owner,url=null){
-  if(!scope)return U.manage(s,scope,uid,owner);
-  if(!s.configured&&!owner)return U.manage(s,scope,uid,owner);
-  if(!s.configured)return txt('StaffOS · Welcome','Set up your staff team first. Smart Setup looks for existing staff roles and relevant channels, then you review the suggestions.',[],[row(primary('Smart Setup','smartsetup'),button('Manual setup','wizard',1)),row(button('Learn how StaffOS works','help'),...(owner?[]:[button('My profile','staff')]))]);
-  const all=U.scopedStaff(s,scope,uid),q=U.queueEntries(s,scope,uid),p=all.map(([u])=>D.progress(s,u)).filter(x=>x.applicable),check=setupChecklist(s),left=check.filter(x=>!x.done),overdue=Object.values(s.tasks).filter(t=>['open','submitted'].includes(t.status)&&t.due<D.date()&&D.canPerson(s,scope,t.uid,uid)).length;
-  const mod=s.config.modules;
-  const actions=[{value:'inbox',label:'Review things that need attention',detail:q.length+' awaiting review'},{value:'team',label:'Manage staff members',detail:'Find profiles, evaluate, issue strikes or change roles'}];
-  if(mod.tasks)actions.push({value:'taskpick',label:'Give someone work',detail:'Assign a one-time or repeating task'});
-  if(mod.quotas)actions.push({value:owner?'quotaquick':'quotas',label:owner?'Set weekly staff goals':'Check weekly staff goals',detail:'View activity targets and progress'});
-  if(mod.applications)actions.push({value:'recruit',label:'Recruit new staff',detail:'Open a position or review candidates'});
-  if(mod.leave)actions.push({value:'leaves',label:'Review requests for time off',detail:'Approve or deny staff inactivity'});
-  if(mod.reviews)actions.push({value:'progression',label:'Review staff performance',detail:'Promotions, trials and evaluations'});
-  if(mod.tickets)actions.push({value:'tickets',label:'Review support tickets',detail:'Open, assigned and resolved requests'});
-  if(mod.training)actions.push({value:'training',label:'Train my staff',detail:'Create staff training lessons'});
-  if(mod.reports)actions.push({value:'weekly',label:'See weekly reports',detail:'Performance and completed goals'});
-  if(owner)actions.push({value:'setup',label:'Change server settings',detail:'Roles, features, channels and rules'});
-  const next=q.length?'Review your inbox first.':owner&&left.length?left[0].title+'.':all.length===0?'Assign a tracked staff role to someone and sync the roster.':'Your team is ready. Use the actions below as needed.';
-  const links=url?[row({type:2,style:5,label:'Open web dashboard',url})]:[];
-  return txt('Staff Control Center','**What do you want to get done today?**\n'+next,[
-    f('Staff members',String(all.length),true),f('Needs attention',String(q.length),true),f('Overdue work',mod.tasks?String(overdue):'Off',true),
-    f('Weekly goals',mod.quotas?p.filter(x=>x.met).length+' / '+p.length+' eligible staff met all targets':'Off',true),
-    ...(owner?[f('Setup progress',check.length-left.length+' / '+check.length+' steps',true)]:[])
-  ],[row(primary('Review inbox ('+q.length+')','inbox'),button('Staff team','team'),...(owner?[button('Getting started','gettingstarted')]:[])),selector('I want to…','homeaction',actions),row(button('All tools','tools'),button('Learn StaffOS','help'),button('My profile','staff'),...(owner?[button('Settings','setup')]:[])),...links]);
+const nav=(...buttons)=>row(...buttons.filter(Boolean));
+const mod=s=>s.config.modules;
+const isOn=(s,k,b)=>mod(s)[k]?b:null;
+const homeButton=()=>button('Home','manage');
+const ownerButton=(owner,b)=>owner?b:null;
+const dashboardLink=url=>url?[row({type:2,style:5,label:'Open web dashboard',url})]:[];
+export function nextStep(s,scope,uid,owner){
+ const q=U.queueEntries(s,scope,uid),people=U.scopedStaff(s,scope,uid);
+ if(q.length)return {title:'Review pending items',body:q.length+' item'+(q.length===1?'':'s')+' need your decision.',route:'inbox'};
+ if(!people.length)return {title:'Find your staff',body:'Give someone a tracked Discord staff role, then sync your roster.',route:'team'};
+ if(owner&&mod(s).quotas&&!Object.values(s.config.roles).some(r=>Object.values(r.quotas??{}).some(v=>v>0)))return {title:'Set your first weekly goal',body:'Choose a role and decide how much work members should complete each week.',route:'quotaquick'};
+ return {title:'You are all caught up',body:'Use the buttons below whenever you need to manage your team.',route:null};
 }
+
+export function channelStatus(guild,s,key,flags={}){
+ const id=s.config[key],c=id?guild.channels?.cache?.get(id):null;
+ if(!id)return {valid:false,reason:'Not selected'};
+ if(!c)return {valid:false,reason:'Channel no longer exists'};
+ if(c.type!==(key==='ticketCategory'?4:0))return {valid:false,reason:'Wrong channel type'};
+ if(key==='reportsChannel'){
+  try{if(flags.ViewChannel===undefined||!guild.roles?.everyone||c.permissionsFor(guild.roles.everyone)?.has(flags.ViewChannel)!==false)return {valid:false,reason:'Must be private to staff management'};}catch{return {valid:false,reason:'Could not verify channel privacy'};}
+ }
+ if(key==='publicPanel'){
+  try{if(flags.ViewChannel===undefined||!guild.roles?.everyone||c.permissionsFor(guild.roles.everyone)?.has(flags.ViewChannel)!==true)return {valid:false,reason:'Not visible to members'};}catch{return {valid:false,reason:'Could not verify member visibility'};}
+ }
+ return {valid:true,channel:c};
+}
+const good='\u2705',missing='\u26A0\uFE0F',optional='\u25CB';
+const channelLine=(guild,s,key,flags,on=true)=>{
+ const c=channelStatus(guild,s,key,flags);
+ return c.valid?good+' '+channel(c.channel.id):on?optional+' '+c.reason+' (optional)':'Not needed - feature is off';
+};
+export function setupStatus(guild,s,flags,url=null){
+ const entries=Object.entries(s.config.roles),valid=entries.filter(([id])=>guild.roles.cache.has(id)),gone=entries.filter(([id])=>!guild.roles.cache.has(id));
+ const managers=valid.filter(([,r])=>r.manager),rolesWithGoals=valid.filter(([,r])=>Object.values(r.quotas??{}).some(v=>v>0));
+ const required=valid.length>0,live=s.configured&&required,indicator=live?'\u{1F7E2} StaffOS is active':s.configured?'\u{1F7E1} Staff roles need attention':'\u{1F7E1} Ready to configure';
+ const details=[
+  f('Staff roles  |  Required',required?good+' '+valid.map(([id])=>role(id)).join(' / ')+(gone.length?'\n'+missing+' '+gone.length+' tracked role(s) no longer exist.':''):missing+' Select at least one existing staff role.'),
+  f('Management access',good+' '+(managers.length?managers.map(([id])=>role(id)).join(' / ')+' + owner':'Owner only - safe default')),
+  f('Weekly goals',!mod(s).quotas?'Not needed - feature is off':rolesWithGoals.length?good+' '+rolesWithGoals.length+' role(s) with targets':optional+' No weekly targets yet (optional)'),
+  f('Private reports channel',channelLine(guild,s,'reportsChannel',flags,mod(s).reports),true),
+  f('Application / support panel',channelLine(guild,s,'publicPanel',flags,mod(s).applications||mod(s).tickets),true),
+  f('Support ticket category',channelLine(guild,s,'ticketCategory',flags,mod(s).tickets),true)
+ ];
+ return txt('StaffOS | Server setup','**'+indicator+'**\n'+(live?'Your team can use StaffOS. Select any setting to change it.':required?'Your required role setting is ready. Launch now, or configure optional tools below.':'Run Auto Setup to find staff roles and channels, or choose roles yourself.')+'\nOnly staff roles are required to launch.',details,[
+  row(primary('Auto Setup','autosetup'),...(live?[success('Open staff dashboard','manage')]:required?[success('Launch StaffOS','quickreview')]:[])),
+  row(button('Choose staff roles','choosequickroles'),button('Manage tracked roles','roles'),button('Who can manage?','quickmanagers')),
+  row(...(mod(s).quotas?[button('Weekly goals','quotaquick')]:[]),button('Reports channel','configurechannel','reportsChannel'),button('Application panel','configurechannel','publicPanel'),button('Ticket category','configurechannel','ticketCategory')),
+  row(button('Features','modules'),button('Handbook & rules','rules'),button('Advanced','advancedsettings'),...(live?[]:[button('Home','manage')])),
+  ...dashboardLink(url)
+ ],live?0x8B71D6:0xB994E8);
+}
+export function autoSetupPanel(guild,s,flags){
+ const suggestions=detectStructure(guild,s,flags),roles=Object.entries(s.config.roles).filter(([id])=>guild.roles.cache.has(id)),fresh=suggestions.roles.filter(r=>!r.tracked).slice(0,Math.max(0,25-Object.keys(s.config.roles).length));
+ const found=Object.entries(suggestions.channels);
+ const notFound=[];
+ if(!roles.length&&!fresh.length)notFound.push('Staff roles - required. Choose an existing role manually.');
+ if(!roles.length&&fresh.length)notFound.push('Review detected staff roles before launching.');
+ if(mod(s).reports&&!channelStatus(guild,s,'reportsChannel',flags).valid&&!suggestions.channels.reportsChannel)notFound.push('Private reports channel - optional. Choose a private text channel.');
+ if((mod(s).applications||mod(s).tickets)&&!channelStatus(guild,s,'publicPanel',flags).valid&&!suggestions.channels.publicPanel)notFound.push('Application / support panel channel - optional. Choose a member-visible text channel.');
+ if(mod(s).tickets&&!channelStatus(guild,s,'ticketCategory',flags).valid&&!suggestions.channels.ticketCategory)notFound.push('Support ticket category - optional. Choose an existing category.');
+ if(mod(s).quotas&&!roles.some(([,r])=>Object.values(r.quotas??{}).some(v=>v>0)))notFound.push('Weekly goals - optional. You decide the targets.');
+ return txt('StaffOS | Auto Setup scan','Scanned existing Discord roles and channels. Review the matches below; nothing has changed yet.',[
+  f('Existing settings',roles.length+' tracked role(s) available. '+['reportsChannel','publicPanel','ticketCategory'].filter(k=>channelStatus(guild,s,k,flags).valid).length+' / 3 channel destinations ready.'),
+  f('Detected roles',fresh.length?fresh.map(r=>good+' '+role(r.id)).join('\n'):'No additional staff roles detected.'),
+  f('Detected channels',found.length?found.map(([k,v])=>good+' '+SMART_NAMES[k]+': '+channel(v.id)).join('\n'):'No additional channel matches.'),
+  f('Still needs your attention',notFound.length?notFound.map(x=>optional+' '+x).join('\n'):good+' No missing enabled settings detected.'),
+  f('Safe to apply','Adds suggested staff roles and fills missing or invalid channel destinations only. Does not grant manager access, change Discord permissions or create channels.')
+ ],[row(...(fresh.length||found.length?[success('Apply matches','applysmart','scan')]:[]),button('Choose staff roles','choosequickroles'),button('Scan again','autosetup')),row(button('Back to setup','setup'))]);
+}
+export function quickReview(s,url=null,guild=null){
+ const roles=Object.entries(s.config.roles).filter(([id])=>!guild||guild.roles.cache.has(id));
+ if(!roles.length)return txt('StaffOS - Select roles first','Choose at least one Discord staff role. Nothing is activated yet.',[],[row(primary('Choose staff roles','setup'))]);
+ const count=roles.filter(([,x])=>x.manager).length;
+ return txt('StaffOS - Ready to launch','**Step 2 of 2: Confirm your staff team**\nStaffOS will track the members who hold these roles. You can add weekly goals, application forms and reporting channels after launch.',[
+  f('Staff roles to track',roles.map(([rid])=>role(rid)).join(' / ')),
+  f('Who can manage staff?',count?count+' existing management role(s), plus the owner.':'Only the server owner. Add other managers later if needed.')
+ ],[row(success('Launch StaffOS','activate'),button('Edit staff roles','roles')),row(button('Choose different roles','setup'),button('Advanced setup','wizard',2)),...dashboardLink(url)]);
+}
+export function home(s,scope,uid,owner,url=null){
+ if(!scope||!s.configured&&!owner)return U.manage(s,scope,uid,owner);
+ if(!s.configured)return txt('StaffOS - Welcome','**Start here.** Choose your staff roles and launch StaffOS in two steps. Everything else is optional.',[],[row(primary('Start setup','setup'),button('Help','help')),...dashboardLink(url)]);
+ const team=U.scopedStaff(s,scope,uid),q=U.queueEntries(s,scope,uid),next=nextStep(s,scope,uid,owner),p=team.map(([u])=>D.progress(s,u)).filter(x=>x.applicable);
+ return txt('StaffOS - Home','**'+next.title+'**\n'+next.body,[
+  f('Staff team',String(team.length),true),f('Needs review',String(q.length),true),...(mod(s).quotas?[f('Weekly goals',p.length?p.filter(x=>x.met).length+' / '+p.length+' met':'Not set',true)]:[])
+ ],[
+  row(primary('Review requests ('+q.length+')','inbox'),button('Staff team','team')),
+  nav(isOn(s,'tasks',button('Tasks','workhub')),isOn(s,'quotas',button('Weekly goals','goalhub')),isOn(s,'applications',button('Staff applications','hirehub'))),
+  ...(next.route&&next.route!=='inbox'&&next.route!=='team'?[row(primary('Set first weekly goal','nextstep'))]:[]),
+  nav(button('More tools','tools'),ownerButton(owner,button('Settings','setup')),button('My profile','staff'),button('Help','help')),
+  ...dashboardLink(url)
+ ]);
+}
+export function workHub(s,scope,uid){
+ const work=Object.values(s.tasks).filter(t=>D.canPerson(s,scope,t.uid,uid));
+ const open=work.filter(t=>['open','submitted'].includes(t.status));
+ return txt('StaffOS - Tasks','**Give someone a responsibility, then review their work.**\nStaff members submit proof through /staff. Verified tasks count toward weekly goals.',[
+  f('Open tasks',open.length,true),f('Awaiting review',open.filter(t=>t.status==='submitted').length,true),f('Overdue',open.filter(t=>t.due<D.date()).length,true)
+ ],[row(primary('Assign a task','taskpick'),button('View all tasks','tasks')),row(button('Repeating tasks','recurring'),homeButton())]);
+}
+export function goalHub(s,owner){
+ return txt('StaffOS - Weekly goals','**Decide what good staff performance looks like.**\nA weekly goal is a target, such as two completed tasks. StaffOS tracks verified work and resets the week on Monday (UTC).',[],[row(...(owner?[primary('Set goals for a role','quotaquick')]:[]),button('See staff progress','quotas')),row(...(mod(s).reports?[button('Past weekly reports','weekly')]:[]),homeButton())]);
+}
+export function hiringHub(s,scope,uid,owner){
+ const pending=Object.values(s.applications).filter(x=>x.uid!==uid&&D.canRole(s,scope,x.role)&&['pending','interview','evaluated'].includes(x.status)).length;
+ const openings=Object.values(s.openings).filter(x=>x.open&&D.canRole(s,scope,x.role)).length;
+ return txt('StaffOS - Staff applications','**Hiring new staff is three steps.**\nCreate a position, share /apply with applicants, then review applications here.',[f('Open positions',openings,true),f('Waiting for review',pending,true)],[
+ row(primary('Create a position','openingrole'),button('Review applications ('+pending+')','recruit')),
+ row(button('Manage positions','openings'),...(owner?[button('Application panel channel','channels')]:[]),homeButton())
+ ]);
+}
+export function moreTools(s,owner){
+ return txt('StaffOS - More tools','Optional tools for day-to-day staff management.',[],[
+ nav(isOn(s,'leave',button('Time-off requests','leaves')),isOn(s,'discipline',button('Staff concerns & strikes','reports')),isOn(s,'reviews',button('Promotions & trials','progression'))),
+ nav(isOn(s,'training',button('Staff training','training')),isOn(s,'tickets',button('Support tickets','tickets')),isOn(s,'reports',button('Weekly reports','weekly'))),
+ nav(ownerButton(owner,isOn(s,'audit',button('Management history','audit'))),ownerButton(owner,button('Setup checklist','gettingstarted')),homeButton())
+ ]);
+}
+
 const TOPICS={
- start:{title:'Getting started',summary:'Set up your server in small steps. You do not need every feature enabled on day one.',steps:['Open /setup and choose Smart Setup. Review suggested staff roles.','Choose who may manage lower-ranked staff; keep owner-only access if you are unsure.','Enable features, choose optional channels and activate.','Open /manage. Follow Getting started for your next action.'],action:['Open setup','setup'],owner:true},
+ start:{title:'Getting started',summary:'Set up your server in small steps. You do not need every feature enabled on day one.',steps:['Open /setup and press Auto Setup. Review detected roles and channels, then apply matches.','Confirm at least one staff role. Management is owner-only unless you explicitly select manager roles.','Launch StaffOS. Configure optional goals, applications and channels when needed.','Open /staffos. Choose what you want to do from the home panel.'],action:['Open setup','setup'],owner:true},
  team:{title:'Manage staff roles',summary:'StaffOS tracks people who hold configured Discord roles. Management permissions are separate from ordinary Discord permissions.',steps:['Open Staff team and choose a member.','See their role, weekly goals, strikes and trial status.','Use quick actions or More staff actions for evaluations, verified credits and role changes.','Owners can configure each role’s responsibilities, rank and department in Settings.'],action:['Open staff team','team'],manager:true},
  quota:{title:'Set weekly goals (quotas)',summary:'A quota is a weekly target, such as two verified tasks or three resolved tickets. StaffOS counts supported events; other work can be recorded manually.',steps:['Settings → Staff roles → select a role → Set weekly quotas.','Choose a metric, enter its weekly target and save. 0 removes a requirement.','A task earns credit only when a manager verifies it. Active days count unique days with supported activity.','Staff see progress in /staff. Approved leave lowers the target; each week runs Monday–Sunday UTC.'],action:['See weekly progress','quotas'],manager:true,module:'quotas',ownerAction:['Set weekly goals','quotaquick']},
  tasks:{title:'Assign and verify work',summary:'A task is a responsibility with a deadline. Repeating tasks appear automatically on future cycles.',steps:['Open Assignments → Assign a task and select a staff member.','Choose once, daily, weekly or every two weeks, then fill in the task and due date.','The staff member opens /staff → My tasks and submits evidence.','Review the submission in your inbox. Verification gives one task credit. You can return it if more work is needed.'],action:['Assign a task','taskpick'],manager:true,module:'tasks',demo:['task']},

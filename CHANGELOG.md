@@ -1,5 +1,23 @@
 # StaffOS Roadmap & Release Notes
 
+## 1.5.0 - Discord usability and Auto Setup
+
+- One /staffos command opens the appropriate owner, manager or staff home.
+- /setup shows a readiness checklist; staff roles are the only launch requirement, and optional settings are clearly distinguished.
+- /autosetup scans roles and channel destinations, lists matches and missing settings, and applies explicitly approved suggestions without granting manager permissions or creating channels.
+- Task, weekly goals and staff applications have purpose-specific entry panels. Eligible staff appear directly in the assignment picker.
+- Simple staff home shows assigned work first. Advanced tools, historical records, and all existing management functionality remain available.
+- Existing database, settings, dashboard and permissions are preserved.
+
+
+## 1.4.0 - Dashboard refresh
+
+- Redesigned the web login, navigation, overview, roster and management forms in StaffOS colors.
+- Added branded logo and favicon, mobile layout, permission-aware navigation and clearer connection states.
+- Added safe diagnostic page for incomplete OAuth settings and a dashboard link before setup.
+- Existing stored data and bot commands are preserved.
+
+
 ## 1.3.0 - Hub live services and forums
 
 - Live service status panel refreshes every minute with bot connection, gateway latency, process uptime, storage, optional dashboard listener health, last heartbeat and up-to-24-hour heartbeat availability. Missed samples lower availability; stale status is explicitly unknown. Independent offline notifications require monitoring outside the bot process.

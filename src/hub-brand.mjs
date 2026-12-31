@@ -87,16 +87,16 @@ export function guidePayloads({guildId,channels,botId,flags,avatar}){
       field('05 • Follow Discord guidelines','Follow Discord’s Terms of Service and Community Guidelines and reasonable staff instructions.')
     ],[go('Continue to setup','quickstart','🧭')]),
     install:guide('Add StaffOS to your server','Your staff operations, all in one Discord bot. Select **Add StaffOS**, choose a server you manage, and review the requested permissions. After installation, the server owner can run `/setup`.',[
-      field('Smart Setup','Detect roles and channels. Review suggestions before applying.'),
+      field('Auto Setup','Detect roles and channels. Review suggestions before applying.'),
       field('Staff Control Center','Manage staff, performance, applications and assignments in one place.'),
       field('Web dashboard','Optional Discord sign-in dashboard, enabled by the StaffOS host.'),
       field('Permissions','Keep the bot role above roles it manages; administrator access is not required.')
     ],[add(),go('Read setup guide','quickstart','🧭')],PURPLE,true),
     quickstart:guide('Your first five minutes','Follow these steps in your own Discord server. You don’t need to memorize a long list of commands.',[
       field('1. Add the bot',ref('install')+' → select a server.'),
-      field('2. Run `/setup`','Choose Smart Setup or configure manually. Review staff roles and channels.'),
+      field('2. Run `/setup`','Press Auto Setup to scan existing staff roles and channels. Apply matches and fill any missing required settings.'),
       field('3. Choose managers','Only give management access to trusted configured roles. Activate StaffOS and sync your staff.'),
-      field('4. Open `/manage`','Follow Getting started. Set a quota, assign a task, or open staff applications.'),
+      field('4. Open `/manage`','Open the home panel. Set a weekly goal, assign a task, or open staff applications.'),
       field('5. Introduce the team','Staff use `/staff`; applicants use `/apply`. Use `/help` to learn features.')
     ],[add(),go('Questions?','faq','📚'),go('Get help','help','🙋')],TEAL),
     announcements:guide('StaffOS announcements','Official product news and important community announcements are posted here. Keep an eye on '+ref('changelog')+' for release details.'),
@@ -118,7 +118,7 @@ export function guidePayloads({guildId,channels,botId,flags,avatar}){
       field('Not sure if it is a bug?','Ask in '+ref('help')+' first. Never post secrets or confidential staff records.')
     ],[go('Get help','help','🙋')],AMBER),
     faq:guide('Frequently asked questions','Quick answers to common StaffOS questions.',[
-      field('I just added StaffOS. What now?','The server owner runs `/setup`. Use Smart Setup and review the suggestions.'),
+      field('I just added StaffOS. What now?','The server owner runs `/setup`. Use Auto Setup and review the suggestions.'),
       field('How do I manage my staff?','Open `/manage` and choose the action you need. Staff members use `/staff`.'),
       field('Why can’t I change a role?','Check configured management access, role hierarchy and bot permissions. Elevated roles must be assigned manually.'),
       field('How do I enable a feature?','The server owner can adjust modules in Settings. Enable only the tools your team needs.'),

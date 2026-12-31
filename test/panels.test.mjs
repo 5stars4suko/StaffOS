@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as D from '../src/domain.mjs';
 import * as U from '../src/ui.mjs';
+import * as O from '../src/onboarding.mjs';
 
 const staff='100000000000000001', manager='100000000000000002', helper='200000000000000001', admin='200000000000000002';
 function fixture(){
@@ -35,6 +36,19 @@ test('dashboard navigation respects enabled modules and manager scope',()=>{
   for(const k of Object.keys(s.config.modules))s.config.modules[k]=false;
   validate(U.manage(s,ownerScope,'owner',true));validate(U.staff(s,staff));validate(U.staff(s,'nonstaff'));
   assert(!routes(U.manage(s,ownerScope,'owner',true)).includes('so|recruit'));
+});
+test('simple home and action hubs fit Discord limits, preserve owner gating and hide disabled features',()=>{
+  const s=fixture(),ownerScope=D.managerScope(s,null,true),scope=D.managerScope(s,admin);
+  const owner=validate(O.home(s,ownerScope,'owner',true)),m=validate(O.home(s,scope,manager,false));
+  const routes=p=>p.components.flatMap(r=>r.components).map(x=>x.custom_id);
+  assert(routes(owner).includes('so|setup'));assert(!routes(m).includes('so|setup'));
+  assert(routes(m).includes('so|workhub'));assert(routes(m).includes('so|hirehub'));assert(routes(m).includes('so|goalhub'));
+  for(const p of [O.workHub(s,scope,manager),O.goalHub(s,true),O.goalHub(s,false),O.hiringHub(s,scope,manager,false),O.moreTools(s,true),U.staff(s,staff),U.staffMore(s,staff)])validate(p);
+  for(const k of Object.keys(s.config.modules))s.config.modules[k]=false;
+  const empty=validate(O.home(s,ownerScope,'owner',true));assert(!routes(empty).includes('so|workhub'));assert(!routes(empty).includes('so|goalhub'));assert(!routes(empty).includes('so|hirehub'));
+  validate(O.moreTools(s,true));validate(U.staff(s,staff));
+  const g={roles:{cache:new Map([[helper,{id:helper,name:'Helper'}],[admin,{id:admin,name:'Administrator'}]])},channels:{cache:new Map()}};
+  validate(O.setupStatus(g,s,{}));validate(O.autoSetupPanel(g,s,{}));
 });
 test('quota editor and staff detail component budgets',()=>{
   const s=fixture(),scope=D.managerScope(s,admin);

@@ -21,6 +21,11 @@ export function dashboardConfig(env=process.env){
   const port=Number(env.PORT||8080);if(!Number.isInteger(port)||port<1||port>65535)throw Error('PORT must be a valid TCP port.');
   return {url:u.origin,redirect:u.origin+'/auth/callback',clientId:env.DISCORD_CLIENT_ID,secret:env.DISCORD_CLIENT_SECRET,secure:u.protocol==='https:',port};
 }
+export function dashboardDiagnosticConfig(env=process.env){
+  if(!env.PORT&&!env.DASHBOARD_URL&&!env.DISCORD_CLIENT_ID&&!env.DISCORD_CLIENT_SECRET)return null;
+  const port=Number(env.PORT||8080);if(!Number.isInteger(port)||port<1||port>65535)return null;
+  return {url:'http://localhost',port,secure:false,disabled:true};
+}
 function setCookie(name,value,max,secure){return name+'='+value+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+max+(secure?'; Secure':'');}
 async function jsonFetch(url,options={}){
   const r=await fetch(url,{...options,signal:AbortSignal.timeout(15000)});
@@ -38,6 +43,7 @@ export async function startDashboard(config,services){
   const {client,db}=services,secure=config.secure,sidName=secure?'__Host-staffos-session':'staffos-session',authName=secure?'__Host-staffos-oauth':'staffos-oauth';
   const pending=new Map(),sessions=new Map();
   const assets=new Map();for(const [path,name,type] of [['/','index.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],['/app.js','app.js','text/javascript; charset=utf-8']])assets.set(path,{body:await fs.readFile(new URL('./web/'+name,import.meta.url)),type});
+  try{assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-logo.webp',import.meta.url)),type:'image/webp'});}catch(e){if(e.code!=='ENOENT')throw e;assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-mark.svg',import.meta.url)),type:'image/svg+xml'});}
   function prune(){const t=Date.now();for(const [k,v] of pending)if(v.expires<t)pending.delete(k);for(const [k,v] of sessions)if(v.expires<t)sessions.delete(k);}
   async function context(session,gid){
     if(!client.isReady())throw err(503,'StaffOS is connecting to Discord. Try again shortly.');
@@ -62,7 +68,8 @@ export async function startDashboard(config,services){
     try{
       prune();const u=new URL(req.url,config.url),path=u.pathname,method=req.method;
       if(method==='GET'&&assets.has(path)){const a=assets.get(path);res.writeHead(200,{'Content-Type':a.type});return res.end(a.body);}
-      if(method==='GET'&&path==='/health')return json(200,{ok:true,discordReady:client.isReady()});
+      if(method==='GET'&&path==='/health')return json(200,{ok:true,discordReady:client.isReady(),dashboardReady:!config.disabled});
+      if(config.disabled){if(method==='GET'&&path==='/api/session')return json(200,{authenticated:false,dashboardReady:false,message:'The web server is running, but Discord sign-in is not configured. Ask the StaffOS host to set DASHBOARD_URL, DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET.'});return json(503,{error:'Dashboard sign-in is not configured.'});}
       if(method==='GET'&&path==='/auth/login'){
         if(pending.size>=1500)throw err(429,'Too many sign-in attempts. Try again in a few minutes.');
         const state=token(),nonce=token(),verifier=token(),challenge=createHash('sha256').update(verifier).digest('base64url');
@@ -96,6 +103,7 @@ export async function startDashboard(config,services){
         if(path==='/api/logout'){sessions.delete(sid);res.setHeader('Set-Cookie',setCookie(sidName,'',0,secure));return json(200,{ok:true});}
       }
       if(method==='GET'&&path==='/api/guilds'){
+        if(!client.isReady())throw err(503,'StaffOS is connecting to Discord. Refresh in a moment.');
         const possible=session.guilds.filter(g=>client.guilds.cache.has(g));const results=[];
         // Bound concurrency; every guild is checked with live membership.
         for(let n=0;n<possible.length;n+=5){const contexts=await Promise.all(possible.slice(n,n+5).map(g=>context(session,g).catch(()=>null)));for(const c of contexts)if(c)results.push({id:c.guild.id,name:c.guild.name,owner:c.owner,configured:c.s.configured});}
@@ -115,6 +123,6 @@ export async function startDashboard(config,services){
     }catch(e){if(!e.status)console.warn('Dashboard request:',e.message);return json(e.status??500,{error:e.status?e.message:'Unable to process this request. Try again.'});}
   });
   server.requestTimeout=30000;server.headersTimeout=15000;
-  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,'0.0.0.0',resolve);});console.log('StaffOS web dashboard listening on '+config.port);
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,'0.0.0.0',resolve);});console.log('StaffOS web '+(config.disabled?'setup page':'dashboard')+' listening on '+config.port);
   return server;
 }

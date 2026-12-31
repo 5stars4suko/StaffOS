@@ -3,7 +3,7 @@ import { createStore } from './store.mjs';
 import * as D from './domain.mjs';
 import * as U from './ui.mjs';
 import * as O from './onboarding.mjs';
-import { dashboardConfig,startDashboard } from './web.mjs';
+import { dashboardConfig,dashboardDiagnosticConfig,startDashboard } from './web.mjs';
 import { REPEATS,createAssignment,generateRecurring,changeRecurring } from './recurring.mjs';
 import { DEV_COMMAND,hubConfig,createHubTool } from './hub.mjs';
 import { STATUS_INTERVAL_MS } from './status.mjs';
@@ -18,7 +18,7 @@ const db=await createStore();
 let hubSettings=null;try{hubSettings=hubConfig();}catch(e){console.warn('Developer hub tools disabled:',e.message);}
 const hubTool=createHubTool({config:hubSettings,db,flags:PermissionFlagsBits,types:ChannelType});
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates],allowedMentions:{parse:[]}});
-const commands=['setup','manage','staff','apply','help'].map((name,i)=>({name,description:['Configure StaffOS (server owner)','Open the management dashboard','View your staff profile and tools','Browse staff openings','Learn how to use StaffOS'][i],dm_permission:false}));
+const commands=['setup','manage','staff','apply','help','staffos','autosetup'].map((name,i)=>({name,description:['Configure StaffOS (server owner)','Open the management dashboard','View your staff profile and tools','Browse staff openings','Learn how to use StaffOS','Open StaffOS - choose what you want to do','Scan server roles and channels for StaffOS setup'][i],dm_permission:false}));
 const ownerOf=i=>i.guild.ownerId===i.user.id;
 const memberRoles=m=>Array.isArray(m?.roles)?m.roles:[...(m?.roles?.cache?.keys()??[])];
 const field=(name,value,inline=false)=>({name,value,inline});
@@ -141,16 +141,28 @@ async function route(c,r,args=[],page=0) {
   if(r==='nav')return route(c,i.values[0]);
   if(r==='page')return route(c,a,args.slice(2),Number(b));
   if(r==='filterlist'){assert(['recruit','tasks','mytasks','leaves','myleave','tickets','mytickets','reports'].includes(a),'Invalid list filter.');return route(c,a,[i.values[0]],0);}
-  if(r==='setup')return out(U.setup(s,owner));
+  if(r==='staffos')return route(c,scope?'manage':'staff');
+  if(r==='setup'){if(!owner)return out(U.setup(s,false));return out(O.setupStatus(i.guild,s,PermissionFlagsBits,dashboardSettings?.url??null));}
+  if(r==='quickreview'){requireOwner(c);return out(s.configured?O.setupStatus(i.guild,s,PermissionFlagsBits,dashboardSettings?.url??null):O.quickReview(s,dashboardSettings?.url??null,i.guild));}
+  if(r==='autosetup'){requireOwner(c);return out(O.autoSetupPanel(i.guild,s,PermissionFlagsBits));}
+  if(r==='choosequickroles'){requireOwner(c);return out(txt('StaffOS | Choose staff roles','Select the existing Discord roles StaffOS should track. The bot will find members with those roles. Discord permissions are not changed.',[],[entity(6,'Choose staff roles','addroles',['quick'],25),row(button('Edit tracked roles','roles'),button('Back to setup','setup'))]));}
+  if(r==='configurechannel'){requireOwner(c);assert(['reportsChannel','publicPanel','ticketCategory'].includes(a),'Unknown channel setting.');const status=O.channelStatus(i.guild,s,a,PermissionFlagsBits);const info={reportsChannel:'Choose a private text channel where management can receive reports.',publicPanel:'Choose a member-visible text channel for applications or support requests. Once selected, publish your panel.',ticketCategory:'Choose a Discord category where private support ticket channels can be created.'};
+    return out(txt('StaffOS | '+O.SMART_NAMES[a],info[a],[field('Current setting',status.valid?channel(status.channel.id):status.reason)],[entity(8,'Select a destination','setchannel',[a,'quick'],1,a==='ticketCategory'?[4]:[0]),row(...(a==='publicPanel'&&status.valid&&s.configured?[primary('Publish panel','postpanel')]:[]),button('Back to setup','setup'))]));}
+  if(r==='advancedsettings'){requireOwner(c);return out(U.setup(s,true));}
+  if(r==='nextstep'){man();const next=O.nextStep(s,scope,uid,owner);return route(c,next.route??'manage');}
+  if(r==='workhub'){man();enabled(s,'tasks');return out(O.workHub(s,scope,uid));}
+  if(r==='goalhub'){man();enabled(s,'quotas');return out(O.goalHub(s,owner));}
+  if(r==='hirehub'){man();enabled(s,'applications');return out(O.hiringHub(s,scope,uid,owner));}
+  if(r==='staffmore')return out(U.staffMore(s,uid,scope));
   if(r==='wizard'){requireOwner(c);return out(U.wizard(s,a));}
   if(r==='manage')return out(O.home(s,scope,uid,owner,dashboardSettings?.url??null));
-  if(r==='tools')return out(U.manage(s,scope,uid,owner));
+  if(r==='tools'){man();return out(s.configured?O.moreTools(s,owner):O.home(s,scope,uid,owner,dashboardSettings?.url??null));}
   if(r==='gettingstarted'){requireOwner(c);return out(O.gettingStarted(s));}
   if(r==='homeaction'){man();const choice=i.values[0];assert(['inbox','team','taskpick','quotaquick','quotas','recruit','leaves','progression','tickets','training','weekly','setup'].includes(choice),'Choose an available action.');return route(c,choice);}
   if(r==='smartsetup'){requireOwner(c);return out(O.smartPanel(s,O.detectStructure(i.guild,s,PermissionFlagsBits)));}
   if(r==='featurepreset'){requireOwner(c);return out(txt('Choose a starting point','Start with essentials or keep every feature available. You can enable more later. Existing records are never deleted. Current feature settings change only if you confirm.',[field('Recommended starter','Weekly goals, assignments, leave requests, evaluations and reports.'),field('Full feature set','Every available module except optional voice attendance.')],[row(primary('Use starter features','confirmpreset','starter'),button('Use full feature set','confirmpreset','full')),row(button('Customize individually','modules'),button('Back','wizard',3))]));}
   if(r==='confirmpreset'){requireOwner(c);assert(['starter','full'].includes(a),'Unknown preset.');return out(txt('Apply '+a+' feature preset?','This changes which modules are enabled. Data and existing Discord channels remain intact.',[],[row(success('Apply preset','applypreset',a),button('Cancel','featurepreset'))]));}
-  if(r==='quotaquick'){requireOwner(c);enabled(s,'quotas');const roles=Object.entries(s.config.roles).map(([value,r])=>({value,label:r.name,detail:Object.values(r.quotas??{}).filter(x=>x>0).length+' weekly target(s)'}));return out(txt('Set your weekly staff goals','Choose the role whose weekly targets you want to set. For example, helpers could have two active days and one verified assignment per week.',[],[...(roles.length?[selector('Choose a staff role','quotaquickselect',roles)]:[row(primary('Add staff roles','wizard',1))]),back('gettingstarted')]));}
+  if(r==='quotaquick'){requireOwner(c);enabled(s,'quotas');const roles=Object.entries(s.config.roles).map(([value,r])=>({value,label:r.name,detail:Object.values(r.quotas??{}).filter(x=>x>0).length+' weekly target(s)'}));return out(txt('Set your weekly staff goals','Choose the role whose weekly targets you want to set. For example, helpers could have two active days and one verified assignment per week.',[],[...(roles.length?[selector('Choose a staff role','quotaquickselect',roles)]:[row(primary('Add staff roles','wizard',1))]),back('goalhub')]));}
   if(r==='quotaquickselect'){requireOwner(c);return route(c,'editquota',[i.values[0]]);}
   if(r==='starterquota'){requireOwner(c);enabled(s,'quotas');const x=get(s.config.roles,a);assert(!Object.values(x.quotas??{}).some(v=>v>0),'This role already has targets; edit them individually.');return out(txt('Set example targets for '+x.name,'These are suggested beginner goals, not mandatory rules. Two active days count meaningful recorded activity. '+(s.config.modules.tasks?'One completed assignment counts after management verifies it.':'Assignments are disabled.'),[],[row(success('Apply example goals','applystarterquota',a),button('Cancel','editquota',a))]));}
   if(r==='staff')return out(U.staff(s,uid,scope));
@@ -166,7 +178,7 @@ async function route(c,r,args=[],page=0) {
   if(r==='editrole'){
     requireOwner(c);const x=get(s.config.roles,a);return showModal(c,'Edit staff role details','m_roledetails',[a],[['rank','Rank (higher = senior)',{value:x.rank}],['department','Department (* = all departments)',{value:x.department}],['responsibilities','Responsibilities',{long:true,value:x.responsibilities,required:false,max:900}]]);
   }
-  if(r==='editquota'){requireOwner(c);return out(U.quotaEditor(s,a));}
+  if(r==='editquota'||r==='allquotas'){requireOwner(c);return out(U.quotaEditor(s,a,r==='allquotas'));}
   if(r==='quotametric'){
     requireOwner(c);const x=get(s.config.roles,a),metric=i.values[0];assert(METRICS[metric],'Unknown quota metric.');return showModal(c,'Set weekly quota','m_metric',[a,metric],[['target',METRICS[metric]+' (0 = disabled)',{value:x.quotas?.[metric]??0,max:5}]]);
   }
@@ -214,13 +226,13 @@ async function route(c,r,args=[],page=0) {
   if(r==='trialdecision'){checkPerson(c,s,a);return showModal(c,'Review trial period','m_trial',[a,b],[['reason','Decision and feedback',{long:true,max:1000}],...(b==='extended'?[['days','Extra days (1–90)',{value:'7'}]]:[])]);}
   if(r==='rolechange'){checkPerson(c,s,a);enabled(s,'reviews');const choices=Object.entries(s.config.roles).filter(([rid])=>rid!==s.staff[a].role&&canRole(s,scope,rid)).map(([value,x])=>({value,label:x.name,detail:x.department+' • '+x.rank}));return out(txt('Change staff role','Only non-elevated Discord roles can be assigned automatically. Elevated roles must be assigned manually by authorized owners.',[],[...(choices.length?[selector('Select new staff role','roleconfirm',choices,a)]:[]),back('team')]));}
   if(r==='roleconfirm'){checkPerson(c,s,a);const rid=i.values[0];assert(canRole(s,scope,rid),'Rank not in scope.');return out(txt('Confirm staff role change',mention(a)+' → '+role(rid)+'\nThis replaces their configured staff roles and keeps unrelated roles.',[],[row(danger('Confirm change','roleexecute',a,rid),button('Cancel','team'))]));}
-  if(r==='assigntask'){checkPerson(c,s,a);enabled(s,'tasks');return out(txt('Assign work','Choose how often this responsibility should repeat. A repeating task creates a new assignment automatically after each deadline.',[],[row(primary('One time','taskfrequency',a,'once'),button('Daily','taskfrequency',a,'daily'),button('Weekly','taskfrequency',a,'weekly'),button('Every 2 weeks','taskfrequency',a,'biweekly')),row(button('How assignments work','learn','tasks'),button('Cancel','tasks'))]));}
+  if(r==='assigntask'){checkPerson(c,s,a);enabled(s,'tasks');return out(txt('Assign work','Choose how often this responsibility should repeat. A repeating task creates a new assignment automatically after each deadline.',[],[row(primary('One time','taskfrequency',a,'once'),button('Daily','taskfrequency',a,'daily'),button('Weekly','taskfrequency',a,'weekly'),button('Every 2 weeks','taskfrequency',a,'biweekly')),row(button('Cancel','workhub'))]));}
   if(r==='taskfrequency'){checkPerson(c,s,a);enabled(s,'tasks');assert(Object.hasOwn(REPEATS,b),'Invalid frequency.');return showModal(c,b==='once'?'Assign a task':'Create recurring task','m_task',[a,b],[...inputs.titleDetails,['due','First due date (YYYY-MM-DD)',{value:shift(date(),b==='daily'?1:b==='biweekly'?14:7)}]]);}
   if(r==='quotas'){
     man();enabled(s,'quotas');const records=scopedStaff(s,scope,uid).map(([u,x])=>({u,x,p:progress(s,u)}));
     const eligible=records.filter(x=>x.p.applicable),met=eligible.filter(x=>x.p.met).length;
     const items=records.map(({u,x,p})=>({label:i.guild.members.cache.get(u)?.displayName??u,value:u,detail:(s.config.roles[x.role]?.name??'Staff')+' · '+(!p.applicable?'No applicable quota':p.met?'All targets met':p.quotas.filter(q=>q.met).length+'/'+p.quotas.length+' targets met')}));
-    return listSend(c,'Quota overview · '+week(),'**'+met+'/'+eligible.length+' eligible staff meeting their weekly targets.** '+U.bar(met,eligible.length||1,10)+'\nSelect a member to view their individual progress.',items,'pickperson',page,'quotas',[row(...[owner?button('Configure quotas','roles'):null,s.config.modules.reports?button('Weekly reports','weekly'):null].filter(Boolean))]);
+    return listSend(c,'Quota overview · '+week(),'**'+met+'/'+eligible.length+' eligible staff meeting their weekly targets.** '+U.bar(met,eligible.length||1,10)+'\nSelect a member to view their individual progress.',items,'pickperson',page,'quotas',[row(...[owner?button('Set weekly goals','quotaquick'):null,s.config.modules.reports?button('Weekly reports','weekly'):null].filter(Boolean))]);
   }
   if(r==='progression'){man();enabled(s,'reviews');return listSend(c,'Progression & trials','Select a staff member to review their evaluations, promotion status or trial.',scopedStaff(s,scope,uid).map(([u,x])=>({label:i.guild.members.cache.get(u)?.displayName??u,value:u,detail:streak(s,u)+' week streak • '+activeStrikes(x)+' strikes'})),'pickperson',page,'progression');}
   if(r==='inbox'){
@@ -232,7 +244,7 @@ async function route(c,r,args=[],page=0) {
       return {label:x.label+(name?' · '+name:''),value:x.key,detail:x.kind==='person'?'Staff review required':x.detail};
     });
     const filters=Object.entries(names).map(([value,label])=>({value,label:label+' ('+(value==='all'?all.length:all.filter(x=>x.kind===value).length)+')',default:filter===value}));
-    return listSend(c,'Management inbox','**'+all.length+' actionable record(s)** · Showing '+names[filter]+'. Select a filter, then open a record.',items,'inboxselect',page,'inbox',[selector('Filter inbox','inboxfilter',filters)],{pageArgs:[filter]});
+    return listSend(c,'Management inbox','**'+all.length+' actionable record(s)** · Showing '+names[filter]+'. Choose a request below. Filters are optional.',items,'inboxselect',page,'inbox',[selector('Filter inbox','inboxfilter',filters)],{pageArgs:[filter]});
   }
   if(r==='inboxfilter'){man();return route(c,'inbox',[i.values[0]]);}
   if(r==='inboxselect'){man();const [kind,key]=i.values[0].split(':');return route(c,{app:'apprecord',leave:'leaverecord',report:'reportrecord',person:'person',task:'taskrecord'}[kind],[key]);}
@@ -270,7 +282,9 @@ async function route(c,r,args=[],page=0) {
   }
   if(r==='recurring'){man();enabled(s,'tasks');const items=Object.values(s.recurringTasks??{}).filter(t=>canPerson(s,scope,t.uid,uid)).map(t=>({label:t.title,value:t.id,detail:(t.active?'Active':'Paused')+' · '+t.repeat+' · Due '+t.nextDue}));return listSend(c,'Recurring assignments','Manage repeating responsibilities. Pausing a schedule does not cancel the tasks that already exist.',items,'recurringview',page,'recurring',[row(primary('Create recurring assignment','taskpick'),button('How repeating tasks work','learn','tasks'))]);}
   if(r==='recurringview'){man();enabled(s,'tasks');const t=get(s.recurringTasks??{},a??i.values?.[0]);checkPerson(c,s,t.uid);return out(txt('Recurring task · '+t.title,t.details,[field('Assigned to',mention(t.uid)),field('Repeats',t.repeat,true),field('Status',t.active?'Active':'Paused',true),field('Next deadline',t.nextDue,true),...(t.pauseReason?[field('Reason paused',t.pauseReason)]:[])],[row(button(t.active?'Pause schedule':'Resume schedule','recurringchange',t.id,t.active?'pause':'resume'),button('Back to schedules','recurring'))]));}
-  if(r==='taskpick'){man();enabled(s,'tasks');return out(txt('Assign a task','Choose the staff member who will be responsible for this task. Only staff in your scope are eligible.',[],[entity(5,'Search for a staff member','taskpickselect'),back('tasks')]));}
+  if(r==='taskpick'){man();enabled(s,'tasks');const people=scopedStaff(s,scope,uid);const choices=people.map(([u,x])=>({label:i.guild.members.cache.get(u)?.displayName??u,value:u,detail:s.config.roles[x.role]?.name??'Staff'}));
+    return listSend(c,'Assign a task',choices.length?'Choose the staff member who will do the work.':'No eligible staff yet. Assign a configured staff role in Discord, then sync the roster.',choices,'taskpickselect',page,'taskpick',[row(button('Sync staff roster','sync'))],{parent:'workhub'});}
+
   if(r==='taskpickselect'){man();enabled(s,'tasks');const u=i.values[0];checkPerson(c,s,u);assert(s.staff[u].active,'Choose an active staff member.');return route(c,'assigntask',[u]);}
   if(r==='taskrecord'||r==='mytaskrecord'){enabled(s,'tasks');const t=get(s.tasks,a??i.values?.[0]);if(r==='taskrecord')checkPerson(c,s,t.uid);else assert(t.uid===uid,'Not your task.');return out(U.taskView(t,r==='taskrecord'));}
   if(r==='taskreassign'){enabled(s,'tasks');const t=get(s.tasks,a);checkPerson(c,s,t.uid);assert(['open','submitted'].includes(t.status),'Task already closed.');return out(txt('Reassign task',t.title+' • select another eligible staff member.',[],[entity(5,'Select new assignee','tasknewassignee',[a]),back('tasks')]));}
@@ -326,8 +340,8 @@ async function mutate(c,r,args){
   const ownerAction=()=>requireOwner(c);
   let go='manage',message='Saved.',notify=null;
   if(r==='applysmart'){
-    ownerAction();const suggestions=O.detectStructure(i.guild,c.s,PermissionFlagsBits);const verified={};for(const [k,v] of Object.entries(suggestions.channels)){const ch=await safeChannel(i.guild,v.id,k==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);if(k==='reportsChannel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel))continue;verified[k]=ch.id;}
-    await tx(s=>{for(const x of suggestions.roles)if(!s.config.roles[x.id]&&Object.keys(s.config.roles).length<25)s.config.roles[x.id]={name:x.name,rank:x.rank,department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};for(const [k,v] of Object.entries(verified))if(!s.config[k])s.config[k]=v;log(s,uid,'Smart setup suggestions applied');});go=['wizard',2];message='Suggestions saved. Review your management roles next. No Discord role permissions were changed.';
+    ownerAction();const suggestions=O.detectStructure(i.guild,c.s,PermissionFlagsBits);const verified={};for(const [k,v] of Object.entries(a==='quick'?{}:suggestions.channels)){const ch=await safeChannel(i.guild,v.id,k==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);if(k==='reportsChannel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)continue;if(k==='publicPanel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==true)continue;verified[k]=ch.id;}
+    await tx(s=>{for(const x of suggestions.roles)if(!s.config.roles[x.id]&&Object.keys(s.config.roles).length<25)s.config.roles[x.id]={name:x.name,rank:x.rank,department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};for(const [k,v] of Object.entries(verified))if(!O.channelStatus(i.guild,s,k,PermissionFlagsBits).valid)s.config[k]=v;log(s,uid,'Smart setup suggestions applied');});go=a==='scan'?'setup':a==='quick'?'quickreview':['wizard',2];message=a==='scan'?'Auto Setup matches saved. Check the remaining settings below.':a==='quick'?'Staff roles selected. Confirm them before launch.':'Suggestions saved. Review your management roles next. No Discord role permissions were changed.';
   }else if(r==='applypreset'){
     ownerAction();assert(['starter','full'].includes(a),'Invalid preset.');await tx(s=>{for(const k of Object.keys(MODULES))s.config.modules[k]=a==='starter'?O.STARTER.includes(k):k!=='voice';log(s,uid,'Feature preset applied',a);});go=['wizard',3];message='Feature preset saved. Existing data is preserved.';
   }else if(r==='applystarterquota'){
@@ -338,7 +352,7 @@ async function mutate(c,r,args){
     ownerAction();const roles=i.values.map(x=>i.guild.roles.cache.get(x)).filter(x=>x&&x.id!==gid&&!x.managed);
     assert(roles.length>0,'Choose normal Discord roles, not integration roles.');
     await tx(s=>{assert(new Set([...Object.keys(s.config.roles),...roles.map(x=>x.id)]).size<=25,'You may configure up to 25 staff roles.');for(const x of roles)s.config.roles[x.id]??={name:x.name,rank:Math.max(1,x.position),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};log(s,uid,'Staff roles configured',roles.map(x=>x.id).join(','));});
-    go=a==='wizard'?['wizard',1]:'roles';message='Staff roles saved. Continue when ready.';
+    go=a==='quick'?'setup':a==='wizard'?['wizard',1]:'roles';message='Staff roles saved. Continue when ready.';
   }else if(r==='setmanagers'||r==='clearmanagers'){
     ownerAction();const selected=r==='clearmanagers'?[]:(i.values??[]);await tx(s=>{for(const rid of selected)assert(s.config.roles[rid],'Choose only configured staff roles.');for(const [rid,record] of Object.entries(s.config.roles))record.manager=selected.includes(rid);log(s,uid,'Management role selection saved',selected.join(','));});go=a==='wizard'?['wizard',2]:'quickmanagers';message=selected.length?'Management roles updated.':'Management is now owner-only.';
   }else if(r==='selectmanagers'){
@@ -346,8 +360,8 @@ async function mutate(c,r,args){
   }else if(r==='m_target'){
     ownerAction();await tx(s=>{get(s.config.roles,a).target=int(v('target'),0,10000,'Staff target');log(s,uid,'Staffing target updated',a);});go=['roleview',a];
   }else if(r==='activate'){
-    ownerAction();await tx(s=>{assert(Object.keys(s.config.roles).length,'Add at least one staff role first.');s.configured=true;log(s,uid,'StaffOS activated');});
-    try{const n=await roster(i.guild);message='StaffOS is active. Scanned '+n+' members.';}catch{message='StaffOS is active. Roster sync failed; enable Server Members Intent and run Sync roster.';}
+    ownerAction();await tx(s=>{assert(Object.keys(s.config.roles).some(r=>i.guild.roles.cache.has(r)),'Choose at least one existing staff role first.');s.configured=true;log(s,uid,'StaffOS activated');});
+    try{const n=await roster(i.guild);message='StaffOS is ready! Scanned '+n+' Discord members. Start with the buttons below.';}catch{message='StaffOS is active. Roster sync failed; enable Server Members Intent and run Sync roster.';}
   }else if(r==='sync'){
     requireManager(c);const n=await roster(i.guild);message='Roster synchronized ('+n+' members).';go='team';
   }else if(r==='togglemanager'||r==='toggletrial'){
@@ -371,8 +385,8 @@ async function mutate(c,r,args){
   }else if(r==='setchannel'){
     ownerAction();assert(['reportsChannel','ticketCategory','publicPanel'].includes(a),'Invalid channel setting.');
     const ch=await safeChannel(i.guild,value,a==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);
-    if(a==='reportsChannel')assert(!ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel),'Reports channel must not be visible to @everyone. Choose a private management channel.');
-    await tx(s=>{s.config[a]=ch.id;log(s,uid,'Channel configured',a+' '+ch.id);});go=b==='wizard'?['wizard',4]:'channels';message='Channel saved.';
+    if(a==='reportsChannel')assert(ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)===false,'Reports channel must not be visible to @everyone. Choose a private management channel.');if(a==='publicPanel'&&b==='quick')assert(ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)===true,'Choose a channel visible to members.');
+    await tx(s=>{s.config[a]=ch.id;log(s,uid,'Channel configured',a+' '+ch.id);});go=b==='quick'?'setup':b==='wizard'?['wizard',4]:'channels';message='Channel saved.';
   }else if(r==='clearonechannel'){
     ownerAction();assert(['reportsChannel','ticketCategory','publicPanel'].includes(value),'Invalid channel setting.');await tx(s=>{s.config[value]=null;log(s,uid,'Channel setting cleared',value);});go='channels';message='Channel disconnected. Existing channels were not deleted.';
   }else if(r==='confirmclearchannels'){
@@ -416,7 +430,7 @@ async function mutate(c,r,args){
     enabled(c.s,'reviews');await applyRole(c,a,b,true);go='team';message='Staff role changed successfully.';
   }else if(r==='m_opening'){
     enabled(c.s,'applications');const qs=v('questions').split(/\r?\n/).map(q=>q.trim()).filter(Boolean);assert(qs.length>=1&&qs.length<=5&&qs.every(q=>q.length<=45),'Use 1–5 questions, each 45 characters or fewer.');
-    await tx((s,scope)=>{enabled(s,'applications');assert(canRole(s,scope,a),'Role outside your scope.');const k=id();s.openings[k]={id:k,role:a,title:clean(v('title'),80),description:v('description'),questions:qs,open:true,created:now(),createdBy:uid};log(s,uid,'Staff opening created',k);});go='openings';
+    await tx((s,scope)=>{enabled(s,'applications');assert(canRole(s,scope,a),'Role outside your scope.');const k=id();s.openings[k]={id:k,role:a,title:clean(v('title'),80),description:v('description'),questions:qs,open:true,created:now(),createdBy:uid};log(s,uid,'Staff opening created',k);});go='hirehub';message='Position opened. Applicants can now run /apply. Use Review applications when submissions arrive.';
   }else if(r==='openingtoggle'){
     await tx((s,scope)=>{enabled(s,'applications');const x=get(s.openings,a);assert(canRole(s,scope,x.role),'Opening outside your scope.');x.open=!x.open;log(s,uid,'Opening status changed',a);});go='openings';
   }else if(r==='m_apply'){
@@ -623,15 +637,15 @@ async function statusTick(){
   if(stopping||!hubSettings||!client.user)return;
   const guild=client.guilds.cache.get(hubSettings.guildId);if(!guild)return;
   try{
-    await hubTool.refreshStatus(guild,{id:client.user.id,user:client.user},{at:Date.now(),gateway:client.isReady(),ping:client.ws?.ping,uptime:process.uptime(),dashboard:dashboardRequested?(dashboardServer?.listening?'running':'unavailable'):'disabled'});
+    await hubTool.refreshStatus(guild,{id:client.user.id,user:client.user},{at:Date.now(),gateway:client.isReady(),ping:client.ws?.ping,uptime:process.uptime(),dashboard:dashboardRequested?(dashboardSettings&&dashboardServer?.listening?'running':'unavailable'):'disabled'});
     lastStatusError='';
   }catch(e){const msg=String(e.message??e);if(msg!==lastStatusError)console.warn('Hub status:',msg);lastStatusError=msg;}
 }
 client.once(Events.ClientReady,async c=>{
   console.log('StaffOS '+U.VERSION+' ready as '+c.user.tag+' • '+db.mode);
   try{
-    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(hubSettings?.guildId===g.id?[...commands,DEV_COMMAND]:commands);console.log('Registered five guild commands (plus /dev if this is the official hub).');}
-    else {await c.application.commands.set(commands);console.log('Registered five global commands.');}
+    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(hubSettings?.guildId===g.id?[...commands,DEV_COMMAND]:commands);console.log('Registered seven guild commands (plus /dev if this is the official hub).');}
+    else {await c.application.commands.set(commands);console.log('Registered seven global commands.');}
     if(hubSettings&&hubSettings.guildId!==process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(hubSettings.guildId);await g.commands.set(process.env.DISCORD_GUILD_ID?[...commands,DEV_COMMAND]:[DEV_COMMAND]);console.log('Registered /dev exclusively in the official hub.');}
   }catch(e){console.error('Command registration failed:',e.message);}
   timer=setInterval(()=>void tick(),5*60000);void tick();
@@ -639,6 +653,7 @@ client.once(Events.ClientReady,async c=>{
 });
 async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);clearInterval(statusTimer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}client.destroy();await db.close();process.exit(0);}
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
-if(dashboardSettings){try{dashboardServer=await startDashboard(dashboardSettings,{client,db,flags:PermissionFlagsBits,dm,roster,assignRole:async(w,u,r,remove)=>applyRole({...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)},u,r,remove),offboard:webOffboard,postPanel:webPostPanel,closeTicket:webCloseTicket});}catch(e){dashboardSettings=null;console.error('Unable to start dashboard:',e.message);}}
+const webConfig=dashboardSettings??dashboardDiagnosticConfig();
+if(webConfig){try{dashboardServer=await startDashboard(webConfig,{client,db,flags:PermissionFlagsBits,dm,roster,assignRole:async(w,u,r,remove)=>applyRole({...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)},u,r,remove),offboard:webOffboard,postPanel:webPostPanel,closeTicket:webCloseTicket});}catch(e){dashboardSettings=null;console.error('Unable to start dashboard:',e.message);}}
 await client.login(TOKEN);
 

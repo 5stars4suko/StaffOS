@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import * as D from '../src/domain.mjs';
-import {detectStructure,smartPanel,practice,home} from '../src/onboarding.mjs';
+import {detectStructure,smartPanel,practice,home,setupStatus,autoSetupPanel,channelStatus} from '../src/onboarding.mjs';
 import {generateRecurring} from '../src/recurring.mjs';
 import {webSnapshot,webAction} from '../src/web-actions.mjs';
-import {dashboardConfig,startDashboard} from '../src/web.mjs';
+import {dashboardConfig,dashboardDiagnosticConfig,startDashboard} from '../src/web.mjs';
 import {PermissionFlagsBits as flags} from '../scripts/fake-discord.mjs';
 const gid='900000000000000000',owner='100000000000000001',manager='100000000000000002',staff='100000000000000003',peer='100000000000000004',outsider='100000000000000005',helper='200000000000000001',mgr='200000000000000002',higher='200000000000000003';
 function fixture(){
@@ -28,6 +28,28 @@ test('Smart Setup only suggests roles and verified private reports; practice is 
   assert(smartPanel(s,d).embeds[0].title.includes('Smart Setup'));assert(practice('task',1).embeds[0].description.includes('No real server records'));
   assert.equal(JSON.stringify(s),before);
   assert(home(s,{global:true},owner,true).embeds[0].title.includes('Welcome'));
+  assert(JSON.stringify(home(s,{global:true},owner,true,'https://staffos.example')).includes('Open web dashboard'));
+});
+test('setup checklist and Auto Setup detect decorated channels, distinguish missing settings and keep valid destinations',()=>{
+  const {guild:g}=fixture(),s=D.initial();
+  g.channels.cache.set('r',{id:'r',type:0,name:'📋・staff-logs',permissionsFor:()=>({has:()=>false})});
+  g.channels.cache.set('public',{id:'public',type:0,name:'📝・staff-applications',permissionsFor:()=>({has:()=>true})});
+  g.channels.cache.set('c',{id:'c',type:4,name:'📩・support-tickets'});
+  s.config.reportsChannel='deleted';
+  const before=JSON.stringify(s),scan=detectStructure(g,s,flags);
+  assert.equal(scan.channels.reportsChannel.id,'r');
+  assert.equal(scan.channels.publicPanel.id,'public');
+  assert.equal(scan.channels.ticketCategory.id,'c');
+  assert.equal(channelStatus(g,s,'reportsChannel',flags).valid,false);
+  assert.equal(setupStatus(g,s,flags).embeds[0].fields.find(x=>x.name.includes('Staff roles')).value.includes('Select at least one'),true);
+  const card=autoSetupPanel(g,s,flags);
+  assert(card.embeds[0].fields.find(x=>x.name==='Still needs your attention').value.includes('Weekly goals'));
+  assert(card.components.flatMap(r=>r.components).some(x=>x.custom_id==='so|applysmart|scan'));
+  assert.equal(JSON.stringify(s),before);
+  s.config.reportsChannel='r';assert(!detectStructure(g,s,flags).channels.reportsChannel);
+  s.config.publicPanel='r';assert(!channelStatus(g,s,'publicPanel',flags).valid);
+  s.config.roles[helper]={name:'Helper',rank:1,department:'General',manager:false,quotas:{}};
+  s.configured=true;assert(setupStatus(g,s,flags).embeds[0].description.includes('StaffOS is active'));
 });
 test('web data and actions use the same scope and persistent recurring-task state',async()=>{
   const f=fixture(),m=f.actor(manager);
@@ -54,6 +76,9 @@ test('web config rejects missing credentials, insecure public URL and invalid or
   assert.throws(()=>dashboardConfig({...valid,DASHBOARD_URL:'http://staffos.example'}));
   assert.throws(()=>dashboardConfig({...valid,DISCORD_CLIENT_SECRET:''}));
   assert.throws(()=>dashboardConfig({...valid,DASHBOARD_URL:'https://staffos.example/path'}));
+  assert.equal(dashboardDiagnosticConfig({}),null);
+  assert.deepEqual(dashboardDiagnosticConfig({PORT:'8080'}),{url:'http://localhost',port:8080,secure:false,disabled:true});
+  assert.equal(dashboardDiagnosticConfig({PORT:'invalid'}),null);
 });
 test('dashboard HTTP security and mocked Discord login',async t=>{
   const f=fixture(),client={isReady:()=>true,guilds:{cache:new Map([[gid,f.guild]])}};
@@ -78,6 +103,9 @@ test('dashboard HTTP security and mocked Discord login',async t=>{
   assert.equal((await (await fetch(sessionPath)).json()).authenticated,false);
   assert.equal((await fetch(statePath)).status,401);
   assert((await fetch(base+'/')).headers.get('content-security-policy').includes("default-src 'none'"));
+  const logo=await fetch(base+'/brand-logo');assert.equal(logo.status,200);assert.match(logo.headers.get('content-type'),/^image\/(svg\+xml|webp)$/);
+  assert((await (await fetch(base+'/')).text()).includes('src="/brand-logo"'));
+  assert.equal((await (await fetch(base+'/health')).json()).dashboardReady,true);
   let r=await fetch(base+'/auth/login',{redirect:'manual'});
   const url=new URL(r.headers.get('location')),cookie=r.headers.get('set-cookie').split(';')[0];
   assert(url.searchParams.get('code_challenge'));assert(r.headers.get('set-cookie').includes('HttpOnly'));

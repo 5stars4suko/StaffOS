@@ -7,8 +7,10 @@ const btn=(label,fn,type='secondary',small=false)=>{const e=N('button','btn '+ty
 const actions=(...b)=>put(N('div','actions'),...b);
 const panel=(title,desc='',buttons=[])=>put(N('section','panel'),put(N('div','panel-head'),put(N('div'),N('h2','',title),desc?N('p','muted',desc):null),buttons.length?actions(...buttons):null));
 const group=(...p)=>put(N('div','cols'),...p);
-const empty=s=>N('div','empty',s);
-const metric=(name,v,sub='')=>put(N('div','metric'),N('div','label',name),N('div','value',v),sub?N('div','sub',sub):null);
+const empty=s=>put(N('div','empty'),N('span','empty-icon','○'),N('span','',s));
+const initials=s=>String(s||'StaffOS').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+const avatar=s=>N('span','avatar',initials(s));
+const metric=(name,v,sub='',symbol='◎',tone='')=>put(N('div','metric '+tone),put(N('div','metric-top'),N('div','label',name),N('span','metric-icon',symbol)),N('div','value',v),sub?N('div','sub',sub):null);
 const tag=s=>N('span','tag '+(['accepted','completed','approved','resolved','passed','active','met'].includes(s)?'green':['denied','failed','cancelled','archived'].includes(s)?'red':['pending','submitted','interview','open'].includes(s)?'amber':''),String(s??'unknown').replaceAll('_',' '));
 const item=(title,description,buttons=[],info=null)=>put(N('div','item'),put(N('div'),N('h3','',title),description?N('p','muted',description):null,info),buttons.length?actions(...buttons):null);
 const day=s=>String(s??'').slice(0,10),due=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
@@ -17,7 +19,12 @@ const opt=(value,label)=>({value:String(value),label:String(label??value)});
 const F=(name,label,type='text',value='',options=[])=>({name,label,type,value,options});
 let session=null,guildId=null,state=null,page='overview',focused=null;
 const modules={quotas:'Weekly goals',applications:'Recruitment',tickets:'Support tickets',tasks:'Assignments',discipline:'Discipline',reviews:'Progression',leave:'Time off',training:'Training',reports:'Reports',audit:'Moderation credits',voice:'Voice attendance',shifts:'Shift clock'};
-const navItems=[['overview','Control Center','◉'],['staff','Staff team','◈'],['goals','Weekly goals','▥','quotas'],['tasks','Assignments','✓','tasks'],['recruit','Recruitment','▤','applications'],['leave','Time off','◷','leave'],['discipline','Staff reports','◇','discipline'],['tickets','Support tickets','▣','tickets'],['training','Training','✦','training'],['reports','Performance reports','▥','reports'],['settings','Server settings','⚙']];
+const navItems=[['overview','Control Center','⌂'],['staff','Staff team','◇'],['goals','Weekly goals','◎','quotas'],['tasks','Assignments','✓','tasks'],['recruit','Recruitment','▤','applications'],['leave','Time off','◷','leave'],['discipline','Staff reports','!','discipline'],['tickets','Support tickets','▣','tickets'],['training','Training','▥','training'],['reports','Performance reports','▧','reports'],['settings','Server settings','⚙']];
+const navGroups=[['Workspace',['overview','staff','goals','reports']],['Operations',['tasks','recruit','leave','discipline','tickets','training']],['Configuration',['settings']]];
+let loadId=0;
+const loading=message=>put(N('div','loading'),N('span','spinner'),N('span','',message));
+function syncStatus(text,tone=''){$('sync-state').className='sync-state '+tone;$('sync-text').textContent=text;}
+function closeMenu(){$('sidebar').classList.remove('menu-open');$('menu-toggle').setAttribute('aria-expanded','false');}
 async function api(path,body){
  const res=await fetch(path,body===undefined?{credentials:'same-origin'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-StaffOS-CSRF':session.csrf},body:JSON.stringify(body)});
  let data;try{data=await res.json();}catch{throw Error('Dashboard returned an invalid response.');}if(!res.ok)throw Error(data.error||'Request failed.');return data;
@@ -28,46 +35,61 @@ const roleName=id=>state.roles.find(r=>r.id===id)?.name??(id?'Role '+id:'No role
 const staffChoices=()=>state.staff.filter(r=>r.active).map(r=>opt(r.uid,r.name+' · '+roleName(r.role)));
 const roleChoices=()=>state.roles.map(r=>opt(r.id,r.name));
 const on=k=>state.config.modules[k]===true;
-function go(next,focus=null){page=next;focused=focus;clearAlert();render();}
+function go(next,focus=null){if(!state)return;page=next;focused=focus;clearAlert();closeMenu();render();window.scrollTo(0,0);}
 const show=(...p)=>$('content').replaceChildren(...p.flat().filter(Boolean));
-function drawNav(){const nav=$('navigation');nav.replaceChildren();for(const [key,label,symbol,module] of navItems){if(key==='settings'&&!state.actor.owner||module&&!on(module))continue;const b=btn(label,()=>go(key));b.className='nav-button'+(page===key?' active':'');b.replaceChildren(N('span','nav-icon',symbol),N('span','',label));nav.append(b);}}
-async function load(refreshOnly=false){if(!guildId)return;try{state=await api('/api/guild/'+guildId+'/state');if(!refreshOnly&&!state.configured&&state.actor.owner)page='settings';render();}catch(e){alert(e.message,true);show(empty('Unable to load this server. Refresh or select another server.'));}}
-async function mutate(action,data={}){const result=await api('/api/guild/'+guildId+'/action',{action,...data});await load(true);alert(result.message||'Changes saved.');return result;}
+function drawNav(){
+ const nav=$('navigation');nav.replaceChildren();if(!state)return;
+ const inboxKeys={tasks:'task',recruit:'app',leave:'leave',discipline:'report'};
+ for(const [heading,keys] of navGroups){const g=N('div','nav-group');for(const key of keys){const [,label,symbol,module]=navItems.find(n=>n[0]===key);if(key==='settings'&&!state.actor.owner||module&&!on(module))continue;
+ const b=btn(label,()=>go(key));b.className='nav-button'+(page===key?' active':'');if(page===key)b.setAttribute('aria-current','page');const n=state.inbox.filter(x=>x.kind===inboxKeys[key]).length;
+ b.replaceChildren(N('span','nav-icon',symbol),N('span','nav-text',label),...(n?[N('span','nav-count',n)]:[]));g.append(b);}
+ if(g.childElementCount){g.prepend(N('div','nav-group-label',heading));nav.append(g);}}
+}
+async function load(refreshOnly=false){
+ if(!guildId)return;const id=guildId,request=++loadId;syncStatus('Syncing');$('refresh').disabled=true;$('content').setAttribute('aria-busy','true');
+ if(!refreshOnly){state=null;drawNav();show(loading('Loading your server workspace...'));}
+ try{const result=await api('/api/guild/'+id+'/state');if(request!==loadId||id!==guildId)return;state=result;if(!refreshOnly&&!state.configured&&state.actor.owner)page='settings';render();syncStatus('Up to date','ready');$('sync-state').title='Last synced '+new Date().toLocaleTimeString();}
+ catch(e){if(request!==loadId||id!==guildId)return;state=null;drawNav();alert(e.message,true);show(empty('Unable to load this server. Refresh or select another server.'));syncStatus('Sync failed','error');}
+ finally{if(request===loadId){$('refresh').disabled=false;$('content').setAttribute('aria-busy','false');}}
+}
+async function mutate(action,data={}){const id=guildId;const result=await api('/api/guild/'+id+'/action',{action,...data});if(id===guildId){await load(true);if(id===guildId&&state)alert(result.message||'Changes saved.');}return result;}
 function form(title,info,action,fields=[],fixed={},submit='Save changes',transform=x=>x){
- const dialog=$('editor'),form=$('editor-form'),target=$('dialog-fields'),error=$('dialog-error'),controls=[];
+ const dialog=$('editor'),form=$('editor-form'),target=$('dialog-fields'),error=$('dialog-error'),controls=[],editorGuild=guildId;
  $('dialog-title').textContent=title;$('dialog-info').textContent=info;$('dialog-submit').textContent=submit;error.className='error hidden';target.replaceChildren();
  for(const f of fields){const label=N('label','form-field'+(f.type==='checkbox'?' check':'')),caption=N('span','',f.label);let input;
   if(f.type==='select'){input=N('select');for(const o of f.options){const option=N('option','',o.label);option.value=o.value;input.append(option);}}
   else if(f.type==='textarea')input=N('textarea');else{input=N('input');input.type=f.type;}
   if(f.type==='checkbox')input.checked=!!f.value;else{input.value=String(f.value??'');if(f.type==='select'&&!input.value&&f.options.length)input.value=f.options[0].value;}
-  if(['text','number','date'].includes(f.type))input.required=true;if(f.type==='textarea')input.maxLength=3500;
+  if(['text','number','date'].includes(f.type))input.required=true;if(f.type==='textarea')input.maxLength=3500;if(f.type==='number')input.step='1';
   if(f.type==='checkbox')put(label,input,caption);else put(label,caption,input);target.append(label);controls.push([f,input]);}
  form.onsubmit=async e=>{e.preventDefault();const data={...fixed};for(const [f,input] of controls)data[f.name]=f.type==='checkbox'?input.checked:input.value;
-  $('dialog-submit').disabled=true;try{await mutate(action,transform(data));dialog.close();}catch(err){error.textContent=err.message;error.className='error';}finally{$('dialog-submit').disabled=false;}};
+  if(editorGuild!==guildId){dialog.close();return;} $('dialog-submit').disabled=true;$('dialog-submit').textContent='Saving...';$('dialog-cancel').disabled=true;$('dialog-close').disabled=true;try{await mutate(action,transform(data));dialog.close();}catch(err){error.textContent=err.message;error.className='error';}finally{$('dialog-submit').disabled=false;$('dialog-submit').textContent=submit;$('dialog-cancel').disabled=false;$('dialog-close').disabled=false;}};
  if(!dialog.open)dialog.showModal();
 }
 const confirm=(title,info,action,data)=>form(title,info,action,[F('confirm','I understand and confirm','checkbox',false)],data,'Confirm');
 const reason=(title,action,data)=>form(title,'Explain the decision. Affected users may receive a Discord DM.',action,[F('reason','Reason / evidence','textarea')],data);
 const openUser=uid=>go('staff',uid);
 function searchable(items,draw,textFor=x=>JSON.stringify(x),statuses=[]){
- const wrap=N('div'),tools=N('div','toolbar'),input=N('input');input.type='search';input.placeholder='Search records…';tools.append(input);let sel;
+ const wrap=N('div'),tools=N('div','toolbar'),input=N('input');input.type='search';input.placeholder='Search records...';input.setAttribute('aria-label','Search records');tools.append(input);let sel;
  if(statuses.length){sel=N('select');for(const [v,l] of statuses){const o=N('option','',l);o.value=v;sel.append(o);}tools.append(sel);}
- const out=N('div');const update=()=>{let a=items.filter(x=>textFor(x).toLowerCase().includes(input.value.trim().toLowerCase()));if(sel&&sel.value!=='all')a=a.filter(x=>sel.value==='active'?['open','submitted'].includes(x.status):sel.value==='pending'?['pending','interview','evaluated'].includes(x.status):x.status===sel.value);out.replaceChildren(draw(a));};input.oninput=update;if(sel)sel.onchange=update;put(wrap,tools,out);update();return wrap;
+ const count=N('span','record-count');tools.append(count);const out=N('div');const update=()=>{let a=items.filter(x=>textFor(x).toLowerCase().includes(input.value.trim().toLowerCase()));if(sel&&sel.value!=='all')a=a.filter(x=>sel.value==='active'?['open','submitted'].includes(x.status):sel.value==='pending'?['pending','interview','evaluated'].includes(x.status):x.status===sel.value);count.textContent=a.length+' of '+items.length+' records';out.replaceChildren(draw(a));};input.oninput=update;if(sel)sel.onchange=update;put(wrap,tools,out);update();return wrap;
 }
 function table(headers,records,build){if(!records.length)return empty('No matching records.');const t=N('table'),tr=N('tr');headers.forEach(h=>tr.append(N('th','',h)));t.append(put(N('thead'),tr));const b=N('tbody');for(const r of records){const line=N('tr');for(const v of build(r))line.append(put(N('td'),v instanceof Node?v:document.createTextNode(String(v??'—'))));b.append(line);}return put(N('div','table-wrap'),put(t,b));}
 function recordList(records,build){return records.length?put(N('div','list'),...records.map(build)):empty('No matching records.');}
 function overview(){
  const active=state.staff.filter(s=>s.active),eligible=active.filter(s=>s.quota.applicable),met=eligible.filter(s=>s.quota.met),pending=state.inbox,overdue=state.tasks.filter(t=>['open','submitted'].includes(t.status)&&t.due<due(0));
- const quick=panel('What do you want to do?','Start with these common management actions.');const grid=N('div','grid-actions');
- const cards=[['Manage staff','View profiles and performance.','staff'],...(on('tasks')?[['Assign work','One-time or recurring responsibilities.','tasks']]:[]),...(on('applications')?[['Recruit staff','Create openings or review candidates.','recruit']]:[]),...(on('quotas')?[['Set weekly goals','Configure quotas and see progress.','goals']]:[]),...(state.actor.owner?[['Configure StaffOS','Smart Setup and settings.','settings']]:[])];
- for(const [a,b,r] of cards){const x=N('button','action-card');x.type='button';put(x,N('strong','',a),N('span','',b));x.onclick=()=>go(r);grid.append(x);}quick.append(grid);
- const inbox=panel('Management inbox',pending.length?'Review records that need attention.':'Everything is caught up.');inbox.append(recordList(pending,x=>item(x.label,x.detail||'Review required',[btn('Open',()=>go({app:'recruit',leave:'leave',task:'tasks',person:'staff',report:'discipline'}[x.kind],x.id),'secondary',true)])));
- show(put(N('div','metrics'),metric('Active staff',active.length,'In your scope'),metric('Needs attention',pending.length,'Pending reviews'),metric('Weekly goals met',met.length+' / '+eligible.length,'Eligible staff'),metric('Overdue assignments',overdue.length,'Open responsibilities')),group(quick,inbox));
+ const routes={app:'recruit',leave:'leave',task:'tasks',person:'staff',report:'discipline'};
+ const first=pending.find(x=>routes[x.kind]);const hero=put(N('div','overview-hero'),put(N('div'),N('h2','',session.user.name?'Welcome, '+session.user.name:'Your staff workspace'),N('p','',pending.length?pending.length+' item'+(pending.length===1?' needs':'s need')+' your attention. Review outstanding work and keep your team on track.':'You are caught up on management reviews. Use the shortcuts below to keep your team moving.')),actions(first?btn('Review next item',()=>go(routes[first.kind],first.id),'primary'):on('tasks')?btn('Assign responsibility',()=>taskForm(),'primary'):btn('View staff team',()=>go('staff'),'primary')));
+ const quick=panel('Quick actions','Common management tasks.');const grid=N('div','grid-actions');
+ const cards=[['◇','Manage staff','Open profiles and performance.',()=>go('staff')],...(on('tasks')?[['✓','Assign work','Create a task or recurring responsibility.',()=>taskForm()]]:[]),...(on('applications')?[['▤','Recruit staff','Manage openings and candidates.',()=>go('recruit')]]:[]),...(on('quotas')?[['◎','Weekly goals','Set targets and view progress.',()=>go('goals')]]:[]),...(state.actor.owner?[['⚙','Configure StaffOS','Smart Setup and server settings.',()=>go('settings')]]:[])];
+ for(const [symbol,a,b,action] of cards){const x=N('button','action-card');x.type='button';put(x,N('span','metric-icon',symbol),N('strong','',a),N('span','',b));x.onclick=action;grid.append(x);}quick.append(grid);
+ const inbox=panel('Management inbox',pending.length?'Review records that need your attention.':'Everything is caught up.');inbox.append(pending.length?recordList(pending,x=>item(x.label,x.detail||'Review required',routes[x.kind]?[btn('Open',()=>go(routes[x.kind],x.id),'secondary',true)]:[])):put(N('div','empty'),N('span','empty-icon','✓'),N('strong','','No pending reviews'),N('span','','New applications, submitted tasks and other reviews appear here.')));
+ show(hero,put(N('div','metrics'),metric('Active staff',active.length,'People in your scope','◇'),metric('Needs attention',pending.length,'Pending reviews','!',pending.length?'warn':'good'),metric('Weekly goals met',met.length+' / '+eligible.length,'Eligible staff','◎',eligible.length&&met.length===eligible.length?'good':''),metric('Overdue assignments',overdue.length,'Open responsibilities','◷',overdue.length?'warn':'')),put(N('div','cols overview-cols'),inbox,quick));
 }
 function staffView(){
  if(focused){const s=state.staff.find(x=>x.uid===focused);if(s)return staffDetail(s);focused=null;}
  const p=panel('Staff directory','Configured staff roles and performance.',state.actor.owner?[btn('Configure roles',()=>go('settings'))]:[]);
- p.append(searchable(state.staff,rows=>table(['Staff member','Role','Weekly goals','Strikes',''],rows,s=>[s.name,roleName(s.role),s.quota.applicable?s.quota.quotas.filter(q=>q.met).length+'/'+s.quota.quotas.length:'—',s.strikeCount??0,btn('View profile',()=>openUser(s.uid),'secondary',true)]),s=>s.name+' '+roleName(s.role)));show(p);
+ p.append(searchable(state.staff,rows=>table(['Staff member','Role','Status','Weekly goals','Strikes',''],rows,s=>[put(N('div','staff-cell'),avatar(s.name),N('span','',s.name)),roleName(s.role),tag(s.active?'active':'archived'),s.quota.applicable?s.quota.quotas.filter(q=>q.met).length+'/'+s.quota.quotas.length:'—',s.strikeCount??0,btn('View profile',()=>openUser(s.uid),'secondary',true)]),s=>s.name+' '+roleName(s.role)));show(p);
 }
 function staffDetail(s){
  const role=state.roles.find(r=>r.id===s.role),active=s.active;
@@ -76,7 +98,7 @@ function staffDetail(s){
  if(active&&on('quotas'))buttons.push(btn('Add credit',()=>form('Verified credit','Record meaningful work and evidence.','credit',[F('metric','Metric','select','manual',Object.entries(state.metrics).filter(([k])=>k!=='days').map(([k,v])=>opt(k,v))),F('amount','Amount','number',1),F('reason','Verification evidence','textarea')],{uid:s.uid})));
  if(active&&on('reviews')){buttons.push(btn('Evaluate',()=>form('Staff evaluation','Score performance and give feedback.','evaluate',[F('score','Score (0–10)','number',8),F('notes','Feedback','textarea')],{uid:s.uid})),btn('Change role',()=>form('Change staff role','Elevated roles require manual assignment in Discord.','role_change',[F('role','New role','select','',roleChoices().filter(o=>o.value!==s.role)),F('confirm','Confirm role change','checkbox',false)],{uid:s.uid})),btn('Offboard',()=>form('Offboard staff','Remove configured staff roles and archive history.','offboard',[F('reason','Reason','textarea'),F('confirm','Confirm offboarding','checkbox',false)],{uid:s.uid}),'danger'));}
  if(active&&on('discipline'))buttons.push(btn('Issue strike',()=>reason('Issue strike','strike',{uid:s.uid}),'danger'));
- const profile=panel(s.name,roleName(s.role)+' · '+(active?'Active staff':'Archived')+' · Joined '+day(s.joined),[btn('Back to staff',()=>go('staff'))]);profile.append(actions(...buttons));
+ const profile=panel(s.name,roleName(s.role)+' · '+(active?'Active staff':'Archived')+' · Joined '+day(s.joined),[btn('Back to staff',()=>go('staff'))]);const profileTitle=profile.querySelector('.panel-head > div');profileTitle.replaceChildren(avatar(s.name),put(N('div'),...Array.from(profileTitle.children)));profileTitle.classList.add('profile-heading');profile.append(actions(...buttons));
  const goals=panel('Weekly goals','Verified activity and approved leave.');for(const q of s.quota.quotas){const x=N('div','goal-row');put(x,put(N('div','line'),N('span','',q.label),N('span','',q.actual+' / '+q.target)),bar(q.actual,q.target));goals.append(x);}if(!s.quota.quotas.length)goals.append(empty('No goals configured.'));
  const perf=panel('Performance','Current standing and role responsibilities.');put(perf,item('Promotion streak',s.streak+' qualifying week(s)'),item('Responsibilities',role?.responsibilities||'Not set'),item('Trial',s.trial?String(s.trial.status)+' · Due '+s.trial.due:'Not on trial',s.trial?.status==='active'&&on('reviews')?[btn('Review trial',()=>form('Trial review','Decide the trial outcome.','trial',[F('result','Outcome','select','passed',[opt('passed','Pass'),opt('failed','Fail'),opt('extended','Extend')]),F('days','Extension days','number',7),F('reason','Feedback','textarea')],{uid:s.uid}))]:[]));
  const history=panel('History','Management notes, evaluations and disciplinary records.');for(const x of [...s.evaluations].reverse())history.append(item('Evaluation '+x.score+'/10 · '+day(x.at),x.notes));for(const x of [...s.strikes].reverse())history.append(item((x.revoked?'Revoked strike':'Active strike')+' · '+day(x.at),x.reason,!x.revoked&&on('discipline')?[btn('Revoke',()=>reason('Revoke strike','revoke',{uid:s.uid,id:x.id}),'secondary',true)]:[]));for(const x of [...s.notes].reverse())history.append(item('Management note · '+day(x.at),x.body));for(const x of [...s.history].reverse())history.append(item('Role change · '+day(x.at),roleName(x.from)+' → '+roleName(x.to)));show(profile,group(goals,perf),history);
@@ -130,15 +152,17 @@ function settings(){
 }
 function render(){
  if(!state)return;if(page==='settings'&&!state.actor.owner)page='overview';const entry=navItems.find(x=>x[0]===page);if(entry?.[3]&&!on(entry[3]))page='overview';
- $('guild-name').textContent=state.guild.name+' · '+state.actor.scope;$('page-title').textContent=navItems.find(x=>x[0]===page)?.[1]??'Control Center';drawNav();
+ $('guild-name').textContent=state.guild.name;$('server-avatar').textContent=initials(state.guild.name);$('access-label').textContent=state.actor.scope;$('page-title').textContent=navItems.find(x=>x[0]===page)?.[1]??'Control Center';drawNav();
  ({overview,staff:staffView,goals:goalsView,tasks:tasksView,recruit:recruitment,leave:leaveView,discipline:disciplineView,tickets:ticketsView,training:trainingView,reports:reportsView,settings})[page]?.();
 }
-async function init(){try{session=await api('/api/session');if(!session.authenticated){if(location.search.includes('signin=failed'))$('login-status').textContent='Sign-in failed or expired. Please try again.';return;}
- $('landing').classList.add('hidden');$('workspace').classList.remove('hidden');$('signed-user').textContent=session.user.name;show(empty('Checking your Discord servers and management access…'));
+async function init(){try{
+ session=await api('/api/session');if(!session.authenticated){if(session.dashboardReady===false){$('login-link').classList.add('hidden');$('login-error').textContent=session.message;$('login-error').classList.remove('hidden');$('login-status').textContent='Dashboard configuration required.';}else if(location.search.includes('signin=failed'))$('login-status').textContent='Sign-in failed or expired. Please try again.';return;}
+ $('landing').classList.add('hidden');$('workspace').classList.remove('hidden');$('signed-user').textContent=session.user.name;$('user-avatar').textContent=initials(session.user.name);show(loading('Checking your Discord servers and management access...'));
  const result=await api('/api/guilds'),guilds=result.guilds,select=$('guild-select');select.replaceChildren();
  for(const g of guilds){const o=N('option','',g.name+(g.owner?' · Owner':''));o.value=g.id;select.append(o);}
- if(!guilds.length){show(empty('No accessible servers. Install StaffOS in Discord and sign in as the owner or a configured manager.'));return;}
- guildId=guilds[0].id;select.value=guildId;select.onchange=()=>{guildId=select.value;page='overview';focused=null;clearAlert();load();};await load();
- }catch(e){$('login-status').textContent=e.message;alert(e.message,true);show(empty(e.message));}}
-$('refresh').onclick=()=>{clearAlert();load(true);};$('logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(e){alert(e.message,true);}};
-$('dialog-close').onclick=$('dialog-cancel').onclick=()=>$('editor').close();init();
+ if(!guilds.length){show(empty('No accessible servers. Install StaffOS in Discord and sign in as the owner or a configured manager.'));$('content').setAttribute('aria-busy','false');syncStatus('No servers');$('refresh').disabled=true;return;}
+ guildId=guilds[0].id;select.value=guildId;select.disabled=false;select.onchange=()=>{guildId=select.value;page='overview';focused=null;clearAlert();closeMenu();$('guild-name').textContent=select.selectedOptions[0]?.textContent||'';$('server-avatar').textContent=initials($('guild-name').textContent);$('access-label').textContent='';$('page-title').textContent='Control Center';$('editor').close();load();};await load();
+ }catch(e){$('login-status').textContent=e.message;alert(e.message,true);show(empty(e.message));$('content').setAttribute('aria-busy','false');syncStatus('Connection failed','error');}}
+ $('menu-toggle').onclick=()=>{const open=$('sidebar').classList.toggle('menu-open');$('menu-toggle').setAttribute('aria-expanded',String(open));};
+ $('refresh').onclick=()=>{clearAlert();if(!guildId)location.reload();else load(true);};$('logout').onclick=async()=>{try{await api('/api/logout',{});location.assign('/');}catch(e){alert(e.message,true);}};
+ $('dialog-close').onclick=$('dialog-cancel').onclick=()=>$('editor').close();$('editor').addEventListener('cancel',e=>{if($('dialog-submit').disabled)e.preventDefault();});init();

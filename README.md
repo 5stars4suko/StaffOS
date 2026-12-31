@@ -1,4 +1,4 @@
-# StaffOS 1.3.0 - Live status, panel manager and native forums
+# StaffOS 1.5.0 - Simple Discord setup and management
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
@@ -20,7 +20,7 @@ This release includes the full StaffOS 1.2.0 feature set plus an upgraded offici
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.3.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 1.5.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -35,7 +35,7 @@ Install Node.js 22 LTS (22.15+). In the extracted folder:
 
 Edit .env before starting. For local single-process testing, leave DATABASE_URL empty and set DATA_FILE to a persistent path if desired. File mode writes ./data/staffos.json by default. For Railway, PostgreSQL is recommended; if using file mode, mount a persistent volume and point DATA_FILE to it. Never run multiple replicas on file mode.
 
-## 5 commands
+## 7 commands
 
 | Command | Who | Purpose |
 |---|---|---|
@@ -44,6 +44,8 @@ Edit .env before starting. For local single-process testing, leave DATABASE_URL 
 | /staff | Members/staff | Personal profile, tasks, leave, training, strikes, history and support |
 | /apply | Members | Browse open positions, submit applications, check status |
 | /help | Everyone | Basic navigation and help |
+| /staffos | Everyone | Open the right home panel for your access |
+| /autosetup | Actual server owner | Scan real roles and channels, review matches and missing settings |
 
 Every workflow is accessible through menus, buttons and forms. Management has direct category buttons, filtered inbox and lists. Staff have direct task, leave, training, shift and history buttons. Record lists show visible summaries and page controls. Saving an action refreshes the relevant panel instead of opening a separate confirmation page. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
 
@@ -222,3 +224,10 @@ The status panel updates once per minute without posting repeated notifications.
 
 If the bot process stops or cannot reach Discord for more than three minutes, the timestamp becomes stale and service availability is unknown. The same process cannot edit a Discord message while it is fully down. Actual offline alerts require a separately hosted monitor; the included bot is not an independent monitor. Dashboard listener health is a local check, not an external reachability check. Real Discord permissions, forum operations, and Railway deployment must be verified after deployment.
 
+
+## 1.4.0 - StaffOS web dashboard redesign
+
+- StaffOS purple-and-black branding, with a vector version of the supplied interlocking white and purple logo. An original image can be dropped into src/web/brand-logo.webp to override the vector without code changes.
+- Redesigned Discord login, responsive workspace, grouped navigation, live server selector, sync indicators, actionable inbox, summary metrics, quick actions, staff avatars, status labels, search results and management dialogs.
+- Existing dashboard data, management roles and actions are preserved. Server changes discard stale responses. No sample data is included in the release.
+- If PORT is set but Discord OAuth settings are incomplete, the web server shows a setup diagnostic instead of enabling an insecure login. The /manage welcome panel now includes the dashboard link when configured.

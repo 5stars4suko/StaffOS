@@ -39,3 +39,11 @@ Use a separate test Discord application/server before enabling StaffOS on a prod
 - [ ] Verify old chats remain read-only in Discussion Archive and their history survives.
 - [ ] Move a guide and the live status panel via /dev panel; check previous bot messages become relocation notices, saved IDs survive restarts, and /dev hub-setup respects destinations.
 - [ ] Observe the live status panel for several minutes. Confirm a single message updates, heartbeat history survives restart, and stale timestamps are treated as unknown.
+
+## 1.4.0 dashboard checks
+
+- [ ] Visit the dashboard URL and confirm the StaffOS logo is visible on login, favicon and sidebar.
+- [ ] On desktop and mobile, check navigation, server switching, refresh, staff profiles and assignment forms.
+- [ ] Configure OAuth with the exact HTTPS callback URL. Verify owner and manager scopes and confirm data changes appear in Discord.
+- [ ] Confirm /health returns dashboardReady: true. If false, check Dashboard OAuth credentials and PORT.
+- [ ] Replace src/web/brand-logo.webp with the original logo if the exact bitmap is available, then redeploy.

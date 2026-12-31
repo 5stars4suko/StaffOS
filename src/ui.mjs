@@ -1,6 +1,6 @@
 import { MODULES,METRICS,week,progress,streak,activeStrikes,inbox,canPerson,canRole,nextRole,date,clean,shift } from './domain.mjs';
 
-export const VERSION='1.3.0';
+export const VERSION='1.5.0';
 export const cid=(...parts)=>['so',...parts].join('|');
 export const color=0x8B71D6;
 const ICONS={manage:'\u{1F3E0}',staff:'\u{1F464}',setup:'\u2699\uFE0F',wizard:'\u{1F9ED}',team:'\u{1F465}',inbox:'\u{1F4E5}',quotas:'\u{1F4CA}',recruit:'\u{1F4CB}',tickets:'\u{1F3AB}',tasks:'\u2705',mytasks:'\u2705',taskpick:'\u2795',leaves:'\u{1F4C5}',myleave:'\u{1F4C5}',newleave:'\u{1F4C5}',reports:'\u{1F6E1}\uFE0F',progression:'\u{1F4C8}',training:'\u{1F393}',mytraining:'\u{1F393}',weekly:'\u{1F4CA}',audit:'\u{1F4DC}',roles:'\u{1F465}',setuproles:'\u2795',quickmanagers:'\u{1F513}',modules:'\u{1F9E9}',channels:'\u{1F4AC}',rules:'\u{1F4D8}',permissions:'\u{1F50E}',apply:'\u{1F4DD}',myapps:'\u{1F4CB}',handbook:'\u{1F4D6}',shiftpanel:'\u23F0',clockin:'\u23F0',clockout:'\u23F0',myhistory:'\u{1F4DC}',history:'\u{1F4DC}',findstaff:'\u{1F50D}',sync:'\u{1F504}'};
@@ -133,6 +133,17 @@ export function manage(s,scope,actor,owner){
   ]);
 }
 export function staff(s,uid,scope=null){
+  const r=s.staff[uid];if(!s.configured||!r?.active)return staffMore(s,uid,scope);
+  const m=s.config.modules,p=progress(s,uid),tasks=m.tasks?Object.values(s.tasks).filter(t=>t.uid===uid&&t.status==='open').length:0;
+  const train=m.training?Object.values(s.training).filter(x=>x.role===r.role&&x.active&&!r.training[x.id]?.passed).length:0;
+  const next=tasks?'You have '+tasks+' task'+(tasks===1?'':'s')+' to complete.':train?'You have '+train+' training lesson'+(train===1?'':'s')+' to finish.':'You are caught up on assigned work.';
+  return txt('StaffOS - My staff profile',role(r.role)+'\n**'+next+'**',[
+    ...(m.quotas?[field('My weekly goals',quotaLines(p))]:[]),
+    ...(m.tasks?[field('Open tasks',String(tasks),true)]:[]),...(m.training?[field('Training left',String(train),true)]:[])
+  ],[row(...[m.tasks?primary('My tasks'+(tasks?' ('+tasks+')':''),'mytasks'):null,m.leave?button('Request time off','newleave'):null,m.training?button('My training','mytraining'):null].filter(Boolean)),
+     row(button('My responsibilities','handbook'),button('More personal tools','staffmore'),...(scope?[button('Management home','manage')]:[])),row(button('Refresh','staff'),button('Help','help'))]);
+}
+export function staffMore(s,uid,scope=null){
   if(!s.configured)return txt('StaffOS is not active','Ask your server owner to complete setup.');
   const r=s.staff[uid];
   if(!r?.active)return txt('StaffOS \u2022 Member center','You are not currently assigned a configured staff role. Available actions:',[],[row(...[s.config.modules.applications?primary('Apply for staff','apply'):null,s.config.modules.tickets&&s.config.ticketCategory?button('Get support','publicticket'):null,r?button('My history','myhistory'):null,scope?button('Management','manage'):null].filter(Boolean))]);
@@ -149,10 +160,10 @@ export function staff(s,uid,scope=null){
     row(...[b('tasks',primary('My tasks'+(tasks?' ('+tasks+')':''),'mytasks')),b('leave',button('Request time off','newleave')),b('training',button('Training'+(train?' ('+train+')':''),'mytraining'))].filter(Boolean)),
     row(...[b('leave',button('My leave requests','myleave')),b('shifts',button(r.clockIn?'Clock out / shifts':'Clock in / shifts','shiftpanel')),b('tickets',button('My tickets','mytickets'))].filter(Boolean)),
     row(button('Handbook','handbook'),button('My history','myhistory'),...(s.config.modules.discipline?[button('Report misconduct','makereport')]:[])),
-    row(button('Refresh','staff'),button('Learn StaffOS','help'),...(scope?[button('Management','manage')]:[]))
+    row(button('Back to my profile','staff'),button('Learn StaffOS','help'),...(scope?[button('Management','manage')]:[]))
   ]);
 }
-const parents={recurring:'tasks',apply:'staff',myapps:'apply',archived:'team',openings:'recruit',mytasks:'staff',myleave:'staff',mytraining:'staff',mytickets:'staff'};
+const parents={tasks:'workhub',taskpick:'workhub',quotas:'goalhub',recruit:'hirehub',progression:'tools',leaves:'tools',reports:'tools',tickets:'tools',training:'tools',weekly:'tools',recurring:'tasks',apply:'staff',myapps:'apply',archived:'team',openings:'recruit',mytasks:'staff',myleave:'staff',mytraining:'staff',mytickets:'staff'};
 export function list(title,desc,items,route,page=0,home='manage',extra=[],options={}){
   const size=10,pages=Math.max(1,Math.ceil(items.length/size));page=Math.min(Math.max(Number(page)||0,0),pages-1);
   const sliced=items.slice(page*size,page*size+size),args=options.pageArgs??[],parent=options.parent??parents[home]??'manage';
@@ -160,7 +171,7 @@ export function list(title,desc,items,route,page=0,home='manage',extra=[],option
   const actions=[];
   if(sliced.length)actions.push(selector('Choose a record to open',route,sliced.map((o,n)=>({...o,label:(page*size+n+1)+'. '+o.label})),...(options.selectArgs??[])));
   const topics={team:'team',quotas:'quota',tasks:'tasks',mytasks:'personal',recurring:'tasks',recruit:'recruit',openings:'recruit',leaves:'leave',myleave:'personal',reports:'discipline',tickets:'tickets',mytickets:'personal',training:'training',mytraining:'personal',weekly:'reports',progression:'review'};
-  actions.push(row(disabled(button('\u2190 Previous','page',home,page-1,...args),page===0),disabled(button('Next \u2192','page',home,page+1,...args),page===pages-1),button('Refresh','page',home,page,...args),button('Back',parent),...(topics[home]?[button('How to use','learn',topics[home])]:[])));
+  actions.push(row(...(pages>1?[disabled(button('\u2190 Previous','page',home,page-1,...args),page===0),disabled(button('Next \u2192','page',home,page+1,...args),page===pages-1)]:[]),button('Refresh','page',home,page,...args),button('Back',parent),...(parent!=='manage'&&parent!=='staff'?[button('Home','manage')]:[])));
   return txt(title,desc+'\n\n'+(lines||'*No matching records.*')+'\n\n**'+items.length+' record'+(items.length===1?'':'s')+'**  ·  Page '+(page+1)+' of '+pages,[],[...extra,...actions]);
 }
 export function person(s,uid,scope,actor,name=null){
@@ -172,9 +183,9 @@ export function person(s,uid,scope,actor,name=null){
     if(s.config.modules.reviews)opts.push({label:'Create evaluation',value:'eval'},{label:'Review trial period',value:'trial'},{label:'Change staff role',value:'rolechange'},{label:'Offboard staff member',value:'offboard'});
     if(s.config.modules.tasks)opts.push({label:'Assign task',value:'assigntask'});
   }
-  const quick=[r.active&&s.config.modules.tasks?primary('Assign task','assigntask',uid):null,r.active&&s.config.modules.reviews?button('Evaluate','eval',uid):null,r.active&&s.config.modules.quotas?button('Add credit','credit',uid):null].filter(Boolean);
+  const quick=[r.active&&s.config.modules.tasks?primary('Assign task','assigntask',uid):null,r.active&&s.config.modules.reviews?button('Give feedback','eval',uid):null,r.active&&s.config.modules.quotas?button('Record work','credit',uid):null].filter(Boolean);
   return txt('Staff profile · '+(name??s.config.roles[r.role]?.name??'Archived staff'),mention(uid)+' · '+role(r.role)+'\n'+(r.active?'\u{1F7E2} Active':'\u26AA Archived')+' · Joined '+r.joined.slice(0,10),[
-    field('Quota progress',s.config.modules.quotas?quotaLines(p):'Disabled'),field('Active strikes',String(activeStrikes(r)),true),field('Promotion streak',streak(s,uid)+' weeks',true),
+    field('Weekly goals',s.config.modules.quotas?quotaLines(p):'No weekly goals enabled'),field('Active strikes',String(activeStrikes(r)),true),field('Weeks meeting goals',streak(s,uid)+' weeks',true),
     field('Next rank',role(n),true),field('Trial',r.trial?.status==='active'?r.trial.due:status(r.trial?.status??'None'),true)
   ],[...(quick.length?[row(...quick)]:[]),selector('More staff actions','personaction',opts,uid),row(button('History','history',uid),button('Back to team',r.active?'team':'archived'),button('Management','manage'))]);
 }
@@ -185,13 +196,20 @@ export function roles(s){
 }
 export function roleView(s,rid){
   const r=s.config.roles[rid];if(!r)throw Error('Staff role no longer exists.');
-  return txt('Settings \u2022 '+r.name,role(rid),[field('Rank',String(r.rank),true),field('Department',r.department,true),field('Management access',r.manager?'\u2705 Enabled':'Off',true),field('Trial role',r.trial?'\u2705 Enabled':'Off',true),field('Minimum staffing',String(r.target??0),true),field('Responsibilities',r.responsibilities||'Not set'),field('Weekly quotas',Object.entries(r.quotas??{}).filter(([,v])=>v>0).map(([k,v])=>METRICS[k]+': **'+v+'**').join('\n')||'No quotas assigned')],[row(primary('Edit role details','editrole',rid),button('Set weekly quotas','editquota',rid),button('Staffing target','stafftarget',rid)),row(button(r.manager?'Disable management':'Enable management','togglemanager',rid),button(r.trial?'Disable trial role':'Enable trial role','toggletrial',rid)),row(danger('Stop tracking role','removerole',rid),button('Back to roles','roles'))]);
+  return txt('Settings \u2022 '+r.name,role(rid),[field('Rank',String(r.rank),true),field('Department',r.department,true),field('Management access',r.manager?'\u2705 Enabled':'Off',true),field('Trial role',r.trial?'\u2705 Enabled':'Off',true),field('Minimum staffing',String(r.target??0),true),field('Responsibilities',r.responsibilities||'Not set'),field('Weekly quotas',Object.entries(r.quotas??{}).filter(([,v])=>v>0).map(([k,v])=>METRICS[k]+': **'+v+'**').join('\n')||'No quotas assigned')],[row(primary('Edit role details','editrole',rid),button('Set weekly goals','editquota',rid),button('Staffing target','stafftarget',rid)),row(button(r.manager?'Disable management':'Enable management','togglemanager',rid),button(r.trial?'Disable trial role':'Enable trial role','toggletrial',rid)),row(danger('Stop tracking role','removerole',rid),button('Back to roles','roles'))]);
 }
-export function quotaEditor(s,rid){
+export function quotaEditor(s,rid,all=false){
   const r=s.config.roles[rid];if(!r)throw Error('Staff role no longer exists.');
-  return txt('Settings \u2022 '+r.name+' quotas','Select a metric and enter its weekly target. Set it to 0 to remove that requirement.',[
-    field('Current targets',Object.entries(METRICS).map(([k,label])=>'**'+label+'** — '+((r.quotas??{})[k]||'Not set')).join('\n'))
-  ],[selector('Choose a quota to edit','quotametric',Object.entries(METRICS).map(([value,label])=>({value,label,detail:'Current target: '+((r.quotas??{})[value]||'None')})),rid),row(...(!Object.values(r.quotas??{}).some(v=>v>0)?[primary('Use example goals','starterquota',rid)]:[]),button('How quotas work','learn','quota'),button('Advanced bulk edit','editquotaadvanced',rid),button('Back to role','roleview',rid))]);
+  const targets=r.quotas??{},m=s.config.modules,byModule={tasks:'tasks',tickets:'tickets',moderation:'audit',applications:'applications',interviews:'applications',voice:'voice',shift:'shifts'};
+  const descriptions={tasks:'Completed and verified assignments',days:'Days with recorded activity',tickets:'Resolved StaffOS tickets',manual:'Verified work recorded by a manager',moderation:'Supported moderation actions',applications:'Decided staff applications',interviews:'Recorded interview evaluations',voice:'Opt-in tracked voice minutes',shift:'Voluntary clocked minutes'};
+  const metricKeys=all?Object.keys(METRICS):[...new Set(['days','tasks','tickets','manual',...Object.keys(targets)])].filter(k=>METRICS[k]&&(!byModule[k]||m[byModule[k]]||targets[k]>0));
+  const summary=Object.entries(targets).filter(([k,n])=>METRICS[k]&&n>0).map(([k,n])=>'**'+METRICS[k]+'**: '+n+' per week').join('\n')||'No goals yet. Choose a target below, or use suggested starter goals.';
+  return txt(r.name+' weekly goals (quotas)','Choose what staff must complete each week. Enter 0 to remove a goal.',[
+    field('Current targets',summary),
+    ...(!all?[field('How they count','Tasks count after verification. Active days count supported recorded work, not just being online. Approved time off adjusts goals.')]:[])
+  ],[selector('Choose a goal to set','quotametric',metricKeys.map(value=>({value,label:METRICS[value],detail:descriptions[value]+' - '+(targets[value]||'not set')})),rid),
+  row(...(!Object.values(targets).some(v=>v>0)?[primary('Use suggested goals','starterquota',rid)]:[]),button(all?'Common goals':'All goal types',all?'editquota':'allquotas',rid),button('Advanced bulk edit','editquotaadvanced',rid)),
+  row(button('Back to roles','roleview',rid),button('Weekly goals','goalhub'),button('Home','manage'))]);
 }
 export function appView(s,a){
   const fields=[field('Applicant',mention(a.uid),true),field('Status',badge(a.status),true),field('Position',role(a.role),true),...a.questions.map((q,i)=>field(q,clean(a.answers[i],400)||'No response'))];
