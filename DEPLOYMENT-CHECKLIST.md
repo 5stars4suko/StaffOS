@@ -16,3 +16,11 @@ Use a separate test Discord application/server before enabling StaffOS on a prod
 - [ ] Set a private reports channel, snapshot previous week and review /manage reports. Inspect daily/weekly automated report behavior at scheduled UTC time.
 - [ ] Restart service and ensure saved records survive.
 - [ ] Inspect logs; use least privilege and remove unnecessary scopes/permissions.
+
+## 1.2.0 additional checks
+
+- [ ] Verify Smart Setup detects the intended roles and private report destination without auto-granting manager access. Confirm practice mode leaves real records unchanged.
+- [ ] Create a repeating assignment, verify a cycle, pause and resume; confirm no duplicate tasks.
+- [ ] If dashboard is enabled, verify the HTTPS domain and exact OAuth2 callback, log in as owner/manager/regular member, test server isolation, role revocation, and shared Discord/web records.
+- [ ] If official hub is enabled, verify /dev only registers in that server; unlisted users and other guilds cannot invoke it. Review the preview and apply in a test hub first.
+- [ ] Confirm all public and private channel permissions with a regular member and trusted staff. Verify rerunning does not duplicate resources, and unrelated resources remain unchanged.

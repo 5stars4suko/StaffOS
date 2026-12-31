@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>StaffOS — Control Center</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="landing" class="landing">
+  <section class="login-card">
+    <div class="brand large"><span class="mark">S</span><span>StaffOS</span></div>
+    <h1>Manage your staff team.</h1>
+    <p class="muted">Your Discord community, weekly goals, assignments and recruitment. One private control center.</p>
+    <a href="/auth/login" class="btn primary login-btn">Sign in with Discord</a>
+    <p id="login-status" class="muted small">Access is verified against your current Discord staff roles.</p>
+  </section>
+</div>
+<div id="workspace" class="workspace hidden">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark">S</span><span>StaffOS</span></div>
+    <label class="server-label" for="guild-select">Your server</label>
+    <select id="guild-select" aria-label="Choose Discord server"></select>
+    <nav id="navigation" aria-label="Dashboard navigation"></nav>
+    <div class="sidebar-bottom"><span id="signed-user" class="muted small"></span><button id="logout" class="btn quiet">Sign out</button></div>
+  </aside>
+  <main class="main">
+    <header class="header"><div><div id="guild-name" class="eyebrow"></div><h1 id="page-title">Control Center</h1></div><button id="refresh" class="btn secondary">Refresh</button></header>
+    <div id="notice" class="notice hidden" role="status"></div>
+    <div id="content" class="content" aria-live="polite"></div>
+  </main>
+</div>
+<dialog id="editor"><form id="editor-form"><div class="dialog-head"><div><h2 id="dialog-title"></h2><p id="dialog-info" class="muted small"></p></div><button type="button" id="dialog-close" class="icon-button" aria-label="Close">×</button></div><div id="dialog-fields" class="form-grid"></div><p id="dialog-error" class="error hidden" role="alert"></p><div class="dialog-actions"><button type="button" id="dialog-cancel" class="btn secondary">Cancel</button><button type="submit" id="dialog-submit" class="btn primary">Save changes</button></div></form></dialog>
+</body>
+</html>

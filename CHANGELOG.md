@@ -1,5 +1,15 @@
 # StaffOS Roadmap & Release Notes
 
+## 1.2.0 - Owner experience + official hub
+
+- Smart Setup previews detected staff roles and relevant channels without granting manager access.
+- Staff Control Center provides intent-based actions, live checklist, plain-language help and safe practice mode.
+- Starter/full feature presets, named quota examples, recurring assignments with pause/resume and safer public panel republishing.
+- Optional Discord OAuth2 web dashboard and scoped server-side management API connected to existing persistent records.
+- Developer-only /dev hub-setup registered exclusively in the configured hub; explicit user allowlist, administrator gate, expiring confirmation, five roles, six categories, fifteen channels, starter guides, private overrides and idempotent repair.
+- No reset; optional application, dashboard and hub variables are documented.
+- 23 automated tests passed, including mock hub provisioning and in-process HTTP/OAuth tests; real Discord API, browser interaction, Railway and production PostgreSQL still require deployment acceptance testing.
+
 ## 1.1.0 — Interactive panel overhaul
 
 - Five-step setup wizard with progress, current selections, a launch summary and feature/channel setup.
@@ -31,7 +41,7 @@ The following milestones describe the implemented feature groups included in thi
 
 ## Later roadmap
 
-- Optional browser dashboard.
+- Expanded browser dashboard analytics and staff self-service.
 - Vendor-specific ticket/moderation integrations where APIs allow verified tracking.
 - Cross-server organization/team accounts and shared management.
 - Expanded analytics, customizable automation rules, and configurable retention tooling.

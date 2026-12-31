@@ -1,6 +1,6 @@
 import { MODULES,METRICS,week,progress,streak,activeStrikes,inbox,canPerson,canRole,nextRole,date,clean,shift } from './domain.mjs';
 
-export const VERSION='1.1.0';
+export const VERSION='1.2.0';
 export const cid=(...parts)=>['so',...parts].join('|');
 export const color=0x8B71D6;
 const ICONS={manage:'\u{1F3E0}',staff:'\u{1F464}',setup:'\u2699\uFE0F',wizard:'\u{1F9ED}',team:'\u{1F465}',inbox:'\u{1F4E5}',quotas:'\u{1F4CA}',recruit:'\u{1F4CB}',tickets:'\u{1F3AB}',tasks:'\u2705',mytasks:'\u2705',taskpick:'\u2795',leaves:'\u{1F4C5}',myleave:'\u{1F4C5}',newleave:'\u{1F4C5}',reports:'\u{1F6E1}\uFE0F',progression:'\u{1F4C8}',training:'\u{1F393}',mytraining:'\u{1F393}',weekly:'\u{1F4CA}',audit:'\u{1F4DC}',roles:'\u{1F465}',setuproles:'\u2795',quickmanagers:'\u{1F513}',modules:'\u{1F9E9}',channels:'\u{1F4AC}',rules:'\u{1F4D8}',permissions:'\u{1F50E}',apply:'\u{1F4DD}',myapps:'\u{1F4CB}',handbook:'\u{1F4D6}',shiftpanel:'\u23F0',clockin:'\u23F0',clockout:'\u23F0',myhistory:'\u{1F4DC}',history:'\u{1F4DC}',findstaff:'\u{1F50D}',sync:'\u{1F504}'};
@@ -56,8 +56,8 @@ const moduleInfo={
 const moduleOptions=s=>Object.entries(MODULES).map(([value,label])=>({value,label:moduleInfo[value]?.[0]??label,detail:(s.config.modules[value]?'ON - select to disable. ':'OFF - select to enable. ')+(moduleInfo[value]?.[1]??''),emoji:s.config.modules[value]?'\u2705':'\u26AA'}));
 const statusModule=s=>Object.entries(MODULES).map(([k,label])=>(s.config.modules[k]?'\u2705':'\u26AA')+' '+(moduleInfo[k]?.[0]??label));
 export function modulePanel(s,step=null){
-  const lines=statusModule(s),nav=step?[row(button('Previous','wizard',2),primary('Continue','wizard',4),button('Exit setup','setup'))]:[back('setup')];
-  return txt(step?'Setup 3 / 5 \u2022 Features':'Settings \u2022 Features',(step?bar(3,5,5)+'\n':'')+'Choose a feature below to switch it on or off. Changes save immediately.',[field('Staff & operations',lines.slice(0,6).join('\n'),true),field('Support & reporting',lines.slice(6).join('\n'),true),field('Active features',enabledCount(s)+' of '+featureCount,true)],[selector('Enable or disable a feature','toggle',moduleOptions(s),...(step?['wizard']:[])),...nav]);
+  const lines=statusModule(s),nav=step?[row(button('Choose recommended setup','featurepreset'),button('Previous','wizard',2),primary('Continue','wizard',4),button('Exit setup','setup'))]:[back('setup')];
+  return txt(step?'Setup 3 / 5 \u2022 Features':'Settings \u2022 Features',(step?bar(3,5,5)+'\n':'')+'Start with recommended settings, or choose individual features below. Changes save immediately.',[field('Staff & operations',lines.slice(0,6).join('\n'),true),field('Support & reporting',lines.slice(6).join('\n'),true),field('Active features',enabledCount(s)+' of '+featureCount,true)],[selector('Enable or disable a feature','toggle',moduleOptions(s),...(step?['wizard']:[])),...nav]);
 }
 export function managersPanel(s,step=null){
   const options=managerOptions(s),nav=step?row(button('Previous','wizard',1),primary('Continue','wizard',3),button('Exit setup','setup')):back('setup');
@@ -98,9 +98,9 @@ export function setup(s,owner){
     field('Status',configured?'\u{1F7E2} Active':'\u{1F7E1} Setup needed',true),field('Staff roles',String(n),true),field('Modules',enabledCount(s)+' / '+featureCount,true),
     field('Management access',managerCount(s)?managerCount(s)+' management role(s)':'Owner only',true),field('Reports channel',channel(s.config.reportsChannel),true),field('Ticket category',channel(s.config.ticketCategory),true)
   ],[
-    row(primary(configured?'Open dashboard':'Start guided setup',configured?'manage':'wizard',...(configured?[]:[1])),...(configured?[button('Guided setup','wizard',1)]:[])),
+    row(primary(configured?'Open Control Center':'Smart Setup',configured?'manage':'smartsetup'),button(configured?'Getting started':'Manual setup',configured?'gettingstarted':'wizard',...(configured?[]:[1])),...(configured?[button('Smart Setup','smartsetup')]:[])),
     row(button('Staff roles','roles'),button('Managers','quickmanagers'),button('Features','modules')),
-    row(button('Channels','channels'),button('Rules & handbook','rules'),button('Permission check','permissions')),
+    row(button('Channels','channels'),button('Rules & handbook','rules'),button('Permission check','permissions'),button('Help','help')),
     ...(!configured&&n?[row(success('Review & launch','wizard',5))]:[])
   ]);
 }
@@ -129,7 +129,7 @@ export function manage(s,scope,actor,owner){
     row(...[active('applications','Recruitment','recruit'),active('tickets','Support tickets','tickets'),active('tasks','Assignments','tasks')].filter(Boolean)),
     row(...[active('leave','Inactivity','leaves'),active('discipline','Staff reports','reports'),active('reviews','Progression','progression')].filter(Boolean)),
     row(...[active('training','Training','training'),active('reports','Weekly reports','weekly'),owner&&s.config.modules.audit?button('Audit history','audit'):null].filter(Boolean)),
-    row(button('My profile','staff'),...(owner?[button('Settings','setup')]:[]),button('Refresh','manage'))
+    row(button('Control Center','manage'),button('My profile','staff'),...(owner?[button('Settings','setup')]:[]),button('Refresh','tools'),button('Help','help'))
   ]);
 }
 export function staff(s,uid,scope=null){
@@ -149,17 +149,18 @@ export function staff(s,uid,scope=null){
     row(...[b('tasks',primary('My tasks'+(tasks?' ('+tasks+')':''),'mytasks')),b('leave',button('Request time off','newleave')),b('training',button('Training'+(train?' ('+train+')':''),'mytraining'))].filter(Boolean)),
     row(...[b('leave',button('My leave requests','myleave')),b('shifts',button(r.clockIn?'Clock out / shifts':'Clock in / shifts','shiftpanel')),b('tickets',button('My tickets','mytickets'))].filter(Boolean)),
     row(button('Handbook','handbook'),button('My history','myhistory'),...(s.config.modules.discipline?[button('Report misconduct','makereport')]:[])),
-    row(button('Refresh','staff'),...(scope?[button('Management','manage')]:[]))
+    row(button('Refresh','staff'),button('Learn StaffOS','help'),...(scope?[button('Management','manage')]:[]))
   ]);
 }
-const parents={apply:'staff',myapps:'apply',archived:'team',openings:'recruit',mytasks:'staff',myleave:'staff',mytraining:'staff',mytickets:'staff'};
+const parents={recurring:'tasks',apply:'staff',myapps:'apply',archived:'team',openings:'recruit',mytasks:'staff',myleave:'staff',mytraining:'staff',mytickets:'staff'};
 export function list(title,desc,items,route,page=0,home='manage',extra=[],options={}){
   const size=10,pages=Math.max(1,Math.ceil(items.length/size));page=Math.min(Math.max(Number(page)||0,0),pages-1);
   const sliced=items.slice(page*size,page*size+size),args=options.pageArgs??[],parent=options.parent??parents[home]??'manage';
   const lines=sliced.map((o,n)=>'**'+(page*size+n+1)+'. '+safe(o.label)+'**'+(o.detail?'\n'+safe(o.detail):'')).join('\n\n');
   const actions=[];
   if(sliced.length)actions.push(selector('Choose a record to open',route,sliced.map((o,n)=>({...o,label:(page*size+n+1)+'. '+o.label})),...(options.selectArgs??[])));
-  actions.push(row(disabled(button('\u2190 Previous','page',home,page-1,...args),page===0),disabled(button('Next \u2192','page',home,page+1,...args),page===pages-1),button('Refresh','page',home,page,...args),button('Back',parent)));
+  const topics={team:'team',quotas:'quota',tasks:'tasks',mytasks:'personal',recurring:'tasks',recruit:'recruit',openings:'recruit',leaves:'leave',myleave:'personal',reports:'discipline',tickets:'tickets',mytickets:'personal',training:'training',mytraining:'personal',weekly:'reports',progression:'review'};
+  actions.push(row(disabled(button('\u2190 Previous','page',home,page-1,...args),page===0),disabled(button('Next \u2192','page',home,page+1,...args),page===pages-1),button('Refresh','page',home,page,...args),button('Back',parent),...(topics[home]?[button('How to use','learn',topics[home])]:[])));
   return txt(title,desc+'\n\n'+(lines||'*No matching records.*')+'\n\n**'+items.length+' record'+(items.length===1?'':'s')+'**  ·  Page '+(page+1)+' of '+pages,[],[...extra,...actions]);
 }
 export function person(s,uid,scope,actor,name=null){
@@ -190,7 +191,7 @@ export function quotaEditor(s,rid){
   const r=s.config.roles[rid];if(!r)throw Error('Staff role no longer exists.');
   return txt('Settings \u2022 '+r.name+' quotas','Select a metric and enter its weekly target. Set it to 0 to remove that requirement.',[
     field('Current targets',Object.entries(METRICS).map(([k,label])=>'**'+label+'** — '+((r.quotas??{})[k]||'Not set')).join('\n'))
-  ],[selector('Choose a quota to edit','quotametric',Object.entries(METRICS).map(([value,label])=>({value,label,detail:'Current target: '+((r.quotas??{})[value]||'None')})),rid),row(button('Advanced bulk edit','editquotaadvanced',rid),button('Back to role','roleview',rid))]);
+  ],[selector('Choose a quota to edit','quotametric',Object.entries(METRICS).map(([value,label])=>({value,label,detail:'Current target: '+((r.quotas??{})[value]||'None')})),rid),row(...(!Object.values(r.quotas??{}).some(v=>v>0)?[primary('Use example goals','starterquota',rid)]:[]),button('How quotas work','learn','quota'),button('Advanced bulk edit','editquotaadvanced',rid),button('Back to role','roleview',rid))]);
 }
 export function appView(s,a){
   const fields=[field('Applicant',mention(a.uid),true),field('Status',badge(a.status),true),field('Position',role(a.role),true),...a.questions.map((q,i)=>field(q,clean(a.answers[i],400)||'No response'))];

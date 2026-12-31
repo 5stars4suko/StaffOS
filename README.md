@@ -1,8 +1,8 @@
-# StaffOS 1.1.0 — Panel overhaul
+# StaffOS 1.2.0 - Owner experience, web dashboard & official hub
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This release includes all StaffOS 1.0.0 workflows and upgrades the Discord interfaces. Existing server configuration, staff records, role mappings, quotas, and application history remain compatible. No database migration, reset, new bot token, or new environment variables are required.
+This release includes all StaffOS 1.0.0 and 1.1.0 workflows plus Smart Setup, a guided owner control center, recurring assignments, the optional browser dashboard, and a developer-only official hub builder. Existing configuration and staff records remain compatible. No database reset or new bot token is required; new environment variables are optional.
 
 ## Start here — Railway (recommended)
 
@@ -20,10 +20,10 @@ This release includes all StaffOS 1.0.0 workflows and upgrades the Discord inter
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.1.0 ready" and "Registered five guild/global commands" in deployment logs. This is a worker bot, not a website; it does not need a public URL.
+7. Deploy **one replica**. Look for "StaffOS 1.2.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
-Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's commands with its five commands at startup.
+Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
 
 ### Local use on Windows
 
@@ -47,7 +47,7 @@ Edit .env before starting. For local single-process testing, leave DATABASE_URL 
 
 Every workflow is accessible through menus, buttons and forms. Management has direct category buttons, filtered inbox and lists. Staff have direct task, leave, training, shift and history buttons. Record lists show visible summaries and page controls. Saving an action refreshes the relevant panel instead of opening a separate confirmation page. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
 
-## Guided setup (new in 1.1.0)
+## Guided setup and Smart Setup (improved in 1.2.0)
 
 Run /setup → **Start guided setup**. The five screens are Staff roles → Management roles → Features → Channels → Review & launch. Each screen saves changes immediately. You can leave and resume without losing settings. Existing servers can open **Guided setup** from Server settings. Optional channel destinations can be skipped.
 

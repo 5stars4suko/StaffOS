@@ -2,11 +2,19 @@ import { Client,GatewayIntentBits,PermissionFlagsBits,AuditLogEvent,ChannelType,
 import { createStore } from './store.mjs';
 import * as D from './domain.mjs';
 import * as U from './ui.mjs';
+import * as O from './onboarding.mjs';
+import { dashboardConfig,startDashboard } from './web.mjs';
+import { REPEATS,createAssignment,generateRecurring,changeRecurring } from './recurring.mjs';
+import { DEV_COMMAND,hubConfig,createHubTool } from './hub.mjs';
 const {MODULES,METRICS,clean,id,now,date,week,shift,int,validDate,staffRecord,syncStaff,roleFor,managerScope,canRole,canPerson,log,addCredit,activeStrikes,progress,streak,inbox,snapshotWeek,purgeDedup,nextRole}=D;
 const {cid,button,primary,success,danger,row,selector,entity,txt,back,modal,list,role,mention,channel,scopedStaff}=U;
+let dashboardSettings=null,dashboardServer=null;
+try{dashboardSettings=dashboardConfig();}catch(e){console.warn('Dashboard disabled:',e.message);}
 const TOKEN=process.env.DISCORD_TOKEN;
 if(!TOKEN)throw Error('Set DISCORD_TOKEN in Railway variables or .env.');
 const db=await createStore();
+let hubSettings=null;try{hubSettings=hubConfig();}catch(e){console.warn('Developer hub tools disabled:',e.message);}
+const hubTool=createHubTool({config:hubSettings,db,flags:PermissionFlagsBits,types:ChannelType});
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates],allowedMentions:{parse:[]}});
 const commands=['setup','manage','staff','apply','help'].map((name,i)=>({name,description:['Configure StaffOS (server owner)','Open the management dashboard','View your staff profile and tools','Browse staff openings','Learn how to use StaffOS'][i],dm_permission:false}));
 const ownerOf=i=>i.guild.ownerId===i.user.id;
@@ -70,6 +78,7 @@ async function roster(guild){
   await db.tx(guild.id,x=>{
     for(const m of members.values())if(!m.user.bot)syncStaff(x,m.id,roleFor(x,memberRoles(m)));
     for(const u of Object.keys(x.staff))if(!members.has(u))syncStaff(x,u,null);
+    x.config.lastRosterSync=now();
   });return members.size;
 }
 async function applyRole(c,uid,rid,removeOld){
@@ -93,6 +102,26 @@ async function applyRole(c,uid,rid,removeOld){
   await member.roles.set(desired,'StaffOS authorized role transition by '+c.uid);
   await db.tx(c.gid,x=>{syncStaff(x,uid,roleFor(x,desired));log(x,c.uid,'Role transition',uid+' → '+rid);});
 }
+async function webOffboard(w,uid,reason){
+  const c={...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)};
+  const m=await currentTarget(c,uid);assert(m&&m.manageable&&!m.user.bot&&uid!==c.i.guild.ownerId&&uid!==c.uid,'This member cannot be offboarded by the bot.');
+  checkPerson(c,c.s,uid);const g=c.i.guild,ids=memberRoles(m).filter(r=>c.s.config.roles[r]);assert(ids.length,'Member already has no configured staff roles.');
+  const me=await g.members.fetchMe(),actor=await g.members.fetch(c.uid);assert(me.permissions.has(PermissionFlagsBits.ManageRoles),'Bot needs Manage Roles.');
+  assert(c.owner||actor.roles.highest.comparePositionTo(m.roles.highest)>0,'Discord hierarchy blocks offboarding.');
+  for(const rid of ids){const r=g.roles.cache.get(rid);assert(r&&r.editable&&canRole(c.s,scopeNow(c,c.s),rid)&&(c.owner||actor.roles.highest.comparePositionTo(r)>0),'Cannot remove one of this member’s configured roles.');}
+  await m.roles.remove(ids,'StaffOS web offboarding by '+c.uid);await db.tx(g.id,s=>{syncStaff(s,uid,null);log(s,c.uid,'Staff offboarded (web)',uid+' · '+reason);});await dm(uid,'Your staff role in '+g.name+' was removed. Reason: '+reason);
+}
+async function webPostPanel(c){
+  assert(c.owner,'Only the owner can publish this panel.');const s=await db.read(c.guild.id);
+  assert(s.configured&&s.config.publicPanel,'Activate StaffOS and select a public panel channel first.');
+  const ch=await safeChannel(c.guild,s.config.publicPanel,ChannelType.GuildText);
+  const buttons=[];if(s.config.modules.applications)buttons.push(primary('Apply for staff','apply'));if(s.config.modules.tickets&&s.config.ticketCategory)buttons.push(button('Open support ticket','publicticket'));assert(buttons.length,'Enable applications or configure native tickets first.');
+  const payload=txt(c.guild.name+' · Staff & support','Choose an option below to get started.',[],[row(...buttons)]);let posted=null;const old=s.config.publicPanelMessage;
+  if(old?.channel===ch.id&&ch.messages?.fetch){const m=await ch.messages.fetch(old.id).catch(()=>null);if(m?.author?.id===client.user.id)posted=await m.edit(payload).catch(()=>null);}
+  if(!posted)posted=await ch.send(payload);
+  await db.tx(c.guild.id,x=>{if(posted?.id)x.config.publicPanelMessage={channel:ch.id,id:posted.id};log(x,c.uid,'Public panel posted',ch.id);});return {message:'Public panel published or updated.'};
+}
+async function webCloseTicket(g,t){if(!t.channel)return;const ch=await g.channels.fetch(t.channel).catch(()=>null);if(ch){await ch.send(txt('Ticket resolved',t.resolution));await ch.permissionOverwrites.edit(t.uid,{SendMessages:false});}}
 async function safeChannel(g,id,type){
   const ch=await g.channels.fetch(id).catch(()=>null);
   assert(ch&&ch.type===type,'Select a valid channel in this server.');return ch;
@@ -112,15 +141,21 @@ async function route(c,r,args=[],page=0) {
   if(r==='filterlist'){assert(['recruit','tasks','mytasks','leaves','myleave','tickets','mytickets','reports'].includes(a),'Invalid list filter.');return route(c,a,[i.values[0]],0);}
   if(r==='setup')return out(U.setup(s,owner));
   if(r==='wizard'){requireOwner(c);return out(U.wizard(s,a));}
-  if(r==='manage')return out(U.manage(s,scope,uid,owner));
+  if(r==='manage')return out(O.home(s,scope,uid,owner,dashboardSettings?.url??null));
+  if(r==='tools')return out(U.manage(s,scope,uid,owner));
+  if(r==='gettingstarted'){requireOwner(c);return out(O.gettingStarted(s));}
+  if(r==='homeaction'){man();const choice=i.values[0];assert(['inbox','team','taskpick','quotaquick','quotas','recruit','leaves','progression','tickets','training','weekly','setup'].includes(choice),'Choose an available action.');return route(c,choice);}
+  if(r==='smartsetup'){requireOwner(c);return out(O.smartPanel(s,O.detectStructure(i.guild,s,PermissionFlagsBits)));}
+  if(r==='featurepreset'){requireOwner(c);return out(txt('Choose a starting point','Start with essentials or keep every feature available. You can enable more later. Existing records are never deleted. Current feature settings change only if you confirm.',[field('Recommended starter','Weekly goals, assignments, leave requests, evaluations and reports.'),field('Full feature set','Every available module except optional voice attendance.')],[row(primary('Use starter features','confirmpreset','starter'),button('Use full feature set','confirmpreset','full')),row(button('Customize individually','modules'),button('Back','wizard',3))]));}
+  if(r==='confirmpreset'){requireOwner(c);assert(['starter','full'].includes(a),'Unknown preset.');return out(txt('Apply '+a+' feature preset?','This changes which modules are enabled. Data and existing Discord channels remain intact.',[],[row(success('Apply preset','applypreset',a),button('Cancel','featurepreset'))]));}
+  if(r==='quotaquick'){requireOwner(c);enabled(s,'quotas');const roles=Object.entries(s.config.roles).map(([value,r])=>({value,label:r.name,detail:Object.values(r.quotas??{}).filter(x=>x>0).length+' weekly target(s)'}));return out(txt('Set your weekly staff goals','Choose the role whose weekly targets you want to set. For example, helpers could have two active days and one verified assignment per week.',[],[...(roles.length?[selector('Choose a staff role','quotaquickselect',roles)]:[row(primary('Add staff roles','wizard',1))]),back('gettingstarted')]));}
+  if(r==='quotaquickselect'){requireOwner(c);return route(c,'editquota',[i.values[0]]);}
+  if(r==='starterquota'){requireOwner(c);enabled(s,'quotas');const x=get(s.config.roles,a);assert(!Object.values(x.quotas??{}).some(v=>v>0),'This role already has targets; edit them individually.');return out(txt('Set example targets for '+x.name,'These are suggested beginner goals, not mandatory rules. Two active days count meaningful recorded activity. '+(s.config.modules.tasks?'One completed assignment counts after management verifies it.':'Assignments are disabled.'),[],[row(success('Apply example goals','applystarterquota',a),button('Cancel','editquota',a))]));}
   if(r==='staff')return out(U.staff(s,uid,scope));
-  if(r==='help')return out(txt('StaffOS · Help center','Choose the workspace that matches what you want to do.',[
-    field('Staff members','**/staff** — weekly quotas, assignments, time off, training and your own history.'),
-    field('Managers','**/manage** — team records, recruitment, assignments, requests and review inbox.'),
-    field('Owners','**/setup** — guided setup and server configuration.'),
-    field('Applicants','**/apply** — open positions and application status.'),
-    field('Privacy & timing','Management views are private and scope-limited. Quota weeks run Monday–Sunday UTC.')
-  ],[row(primary('My profile','staff'),...(scope?[button('Management','manage')]:[]),...(s.config.modules.applications?[button('Apply','apply')]:[]),...(owner?[button('Settings','setup')]:[]))]));
+  if(r==='help')return out(O.helpHub(s,scope,owner));
+  if(r==='learnselect')return out(O.learn(s,i.values[0],scope,owner));
+  if(r==='learn')return out(O.learn(s,a,scope,owner));
+  if(r==='practice')return out(O.practice(a,b));
   if(r==='setuproles'){requireOwner(c);return out(txt('Select staff roles','Select up to 25 existing roles. New roles use Discord position as their initial rank. They do not become managers until configured.',[],[entity(6,'Select staff roles','addroles',[],25),back('setup')]));}
   if(r==='quickmanagers'){requireOwner(c);return out(U.managersPanel(s));}
   if(r==='stafftarget'){requireOwner(c);const x=get(s.config.roles,a);return showModal(c,'Minimum staffing target','m_target',[a],[['target','Minimum role members (0 = disabled)',{value:x.target??0}]]);}
@@ -177,7 +212,8 @@ async function route(c,r,args=[],page=0) {
   if(r==='trialdecision'){checkPerson(c,s,a);return showModal(c,'Review trial period','m_trial',[a,b],[['reason','Decision and feedback',{long:true,max:1000}],...(b==='extended'?[['days','Extra days (1–90)',{value:'7'}]]:[])]);}
   if(r==='rolechange'){checkPerson(c,s,a);enabled(s,'reviews');const choices=Object.entries(s.config.roles).filter(([rid])=>rid!==s.staff[a].role&&canRole(s,scope,rid)).map(([value,x])=>({value,label:x.name,detail:x.department+' • '+x.rank}));return out(txt('Change staff role','Only non-elevated Discord roles can be assigned automatically. Elevated roles must be assigned manually by authorized owners.',[],[...(choices.length?[selector('Select new staff role','roleconfirm',choices,a)]:[]),back('team')]));}
   if(r==='roleconfirm'){checkPerson(c,s,a);const rid=i.values[0];assert(canRole(s,scope,rid),'Rank not in scope.');return out(txt('Confirm staff role change',mention(a)+' → '+role(rid)+'\nThis replaces their configured staff roles and keeps unrelated roles.',[],[row(danger('Confirm change','roleexecute',a,rid),button('Cancel','team'))]));}
-  if(r==='assigntask'){checkPerson(c,s,a);enabled(s,'tasks');return showModal(c,'Assign a staff task','m_task',[a],[...inputs.titleDetails,['due','Due date (YYYY-MM-DD)',{value:shift(date(),7)}]]);}
+  if(r==='assigntask'){checkPerson(c,s,a);enabled(s,'tasks');return out(txt('Assign work','Choose how often this responsibility should repeat. A repeating task creates a new assignment automatically after each deadline.',[],[row(primary('One time','taskfrequency',a,'once'),button('Daily','taskfrequency',a,'daily'),button('Weekly','taskfrequency',a,'weekly'),button('Every 2 weeks','taskfrequency',a,'biweekly')),row(button('How assignments work','learn','tasks'),button('Cancel','tasks'))]));}
+  if(r==='taskfrequency'){checkPerson(c,s,a);enabled(s,'tasks');assert(Object.hasOwn(REPEATS,b),'Invalid frequency.');return showModal(c,b==='once'?'Assign a task':'Create recurring task','m_task',[a,b],[...inputs.titleDetails,['due','First due date (YYYY-MM-DD)',{value:shift(date(),b==='daily'?1:b==='biweekly'?14:7)}]]);}
   if(r==='quotas'){
     man();enabled(s,'quotas');const records=scopedStaff(s,scope,uid).map(([u,x])=>({u,x,p:progress(s,u)}));
     const eligible=records.filter(x=>x.p.applicable),met=eligible.filter(x=>x.p.met).length;
@@ -228,8 +264,10 @@ async function route(c,r,args=[],page=0) {
     enabled(s,'tasks');if(r==='tasks')man();else staff();
     const all=sorted(s.tasks).filter(x=>r==='tasks'?canPerson(s,scope,x.uid,uid):x.uid===uid),filter=a??'active',filters={active:'Open & awaiting review',submitted:'Awaiting verification',completed:'Completed',all:'All assignments'};
     const records=filterRecords(all,filter,filters,x=>['open','submitted'].includes(x.status));
-    return listSend(c,r==='tasks'?'Assignment center':'My assignments','**'+all.filter(x=>['open','submitted'].includes(x.status)).length+' active assignments.** · '+filters[filter],records.map(x=>({label:x.title,value:x.id,detail:U.status(x.status)+' · Due '+x.due+(r==='tasks'?' · '+(i.guild.members.cache.get(x.uid)?.displayName??x.uid):'')})),r==='tasks'?'taskrecord':'mytaskrecord',page,r,[...(r==='tasks'?[row(primary('Assign a task','taskpick'))]:[]),filterMenu(r,filters,filter)],{pageArgs:[filter]});
+    return listSend(c,r==='tasks'?'Assignment center':'My assignments','**'+all.filter(x=>['open','submitted'].includes(x.status)).length+' active assignments.** · '+filters[filter],records.map(x=>({label:x.title,value:x.id,detail:U.status(x.status)+' · Due '+x.due+(r==='tasks'?' · '+(i.guild.members.cache.get(x.uid)?.displayName??x.uid):'')})),r==='tasks'?'taskrecord':'mytaskrecord',page,r,[...(r==='tasks'?[row(primary('Assign a task','taskpick'),button('Recurring tasks','recurring'))]:[]),filterMenu(r,filters,filter)],{pageArgs:[filter]});
   }
+  if(r==='recurring'){man();enabled(s,'tasks');const items=Object.values(s.recurringTasks??{}).filter(t=>canPerson(s,scope,t.uid,uid)).map(t=>({label:t.title,value:t.id,detail:(t.active?'Active':'Paused')+' · '+t.repeat+' · Due '+t.nextDue}));return listSend(c,'Recurring assignments','Manage repeating responsibilities. Pausing a schedule does not cancel the tasks that already exist.',items,'recurringview',page,'recurring',[row(primary('Create recurring assignment','taskpick'),button('How repeating tasks work','learn','tasks'))]);}
+  if(r==='recurringview'){man();enabled(s,'tasks');const t=get(s.recurringTasks??{},a??i.values?.[0]);checkPerson(c,s,t.uid);return out(txt('Recurring task · '+t.title,t.details,[field('Assigned to',mention(t.uid)),field('Repeats',t.repeat,true),field('Status',t.active?'Active':'Paused',true),field('Next deadline',t.nextDue,true),...(t.pauseReason?[field('Reason paused',t.pauseReason)]:[])],[row(button(t.active?'Pause schedule':'Resume schedule','recurringchange',t.id,t.active?'pause':'resume'),button('Back to schedules','recurring'))]));}
   if(r==='taskpick'){man();enabled(s,'tasks');return out(txt('Assign a task','Choose the staff member who will be responsible for this task. Only staff in your scope are eligible.',[],[entity(5,'Search for a staff member','taskpickselect'),back('tasks')]));}
   if(r==='taskpickselect'){man();enabled(s,'tasks');const u=i.values[0];checkPerson(c,s,u);assert(s.staff[u].active,'Choose an active staff member.');return route(c,'assigntask',[u]);}
   if(r==='taskrecord'||r==='mytaskrecord'){enabled(s,'tasks');const t=get(s.tasks,a??i.values?.[0]);if(r==='taskrecord')checkPerson(c,s,t.uid);else assert(t.uid===uid,'Not your task.');return out(U.taskView(t,r==='taskrecord'));}
@@ -285,7 +323,16 @@ async function mutate(c,r,args){
   const tx=fn=>db.tx(gid,s=>fn(s,scopeNow(c,s)));
   const ownerAction=()=>requireOwner(c);
   let go='manage',message='Saved.',notify=null;
-  if(r==='addroles'){
+  if(r==='applysmart'){
+    ownerAction();const suggestions=O.detectStructure(i.guild,c.s,PermissionFlagsBits);const verified={};for(const [k,v] of Object.entries(suggestions.channels)){const ch=await safeChannel(i.guild,v.id,k==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);if(k==='reportsChannel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel))continue;verified[k]=ch.id;}
+    await tx(s=>{for(const x of suggestions.roles)if(!s.config.roles[x.id]&&Object.keys(s.config.roles).length<25)s.config.roles[x.id]={name:x.name,rank:x.rank,department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};for(const [k,v] of Object.entries(verified))if(!s.config[k])s.config[k]=v;log(s,uid,'Smart setup suggestions applied');});go=['wizard',2];message='Suggestions saved. Review your management roles next. No Discord role permissions were changed.';
+  }else if(r==='applypreset'){
+    ownerAction();assert(['starter','full'].includes(a),'Invalid preset.');await tx(s=>{for(const k of Object.keys(MODULES))s.config.modules[k]=a==='starter'?O.STARTER.includes(k):k!=='voice';log(s,uid,'Feature preset applied',a);});go=['wizard',3];message='Feature preset saved. Existing data is preserved.';
+  }else if(r==='applystarterquota'){
+    ownerAction();await tx(s=>{enabled(s,'quotas');const x=get(s.config.roles,a);assert(!Object.values(x.quotas??{}).some(v=>v>0),'Role already has weekly targets.');x.quotas={days:2,...(s.config.modules.tasks?{tasks:1}:{})};log(s,uid,'Example quotas applied',a);});go=['editquota',a];message='Example targets saved. You may edit them at any time.';
+  }else if(r==='recurringchange'){
+    await tx((s,scope)=>{const t=get(s.recurringTasks??{},a);changeRecurring(s,t,uid,b,i.guild.ownerId,scope);});go=['recurringview',a];message='Recurring schedule updated.';
+  }else if(r==='addroles'){
     ownerAction();const roles=i.values.map(x=>i.guild.roles.cache.get(x)).filter(x=>x&&x.id!==gid&&!x.managed);
     assert(roles.length>0,'Choose normal Discord roles, not integration roles.');
     await tx(s=>{assert(new Set([...Object.keys(s.config.roles),...roles.map(x=>x.id)]).size<=25,'You may configure up to 25 staff roles.');for(const x of roles)s.config.roles[x.id]??={name:x.name,rank:Math.max(1,x.position),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};log(s,uid,'Staff roles configured',roles.map(x=>x.id).join(','));});
@@ -332,7 +379,7 @@ async function mutate(c,r,args){
     ownerAction();const s=await db.read(gid);assert(s.configured,'Finish setup before posting the public panel.');assert(s.config.publicPanel,'Choose a public panel channel.');
     const ch=await safeChannel(i.guild,s.config.publicPanel,ChannelType.GuildText);
     const buttons=[];if(s.config.modules.applications)buttons.push(primary('Apply for staff','apply'));if(s.config.modules.tickets&&s.config.ticketCategory)buttons.push(button('Open support ticket','publicticket'));assert(buttons.length,'Enable applications or configure tickets first.');
-    await ch.send(txt(i.guild.name+' · Staff & support','**How can we help?** Choose an option below to get started.',[...(s.config.modules.applications?[field('Join the staff team','Browse open positions and submit your application.')]:[]),...(s.config.modules.tickets&&s.config.ticketCategory?[field('Get support','Open a private ticket with our staff team.')]:[])],[row(...buttons)]));await tx(s=>log(s,uid,'Public panel posted',ch.id));go='channels';message='Public panel posted.';
+    const publicPayload=txt(i.guild.name+' · Staff & support','**How can we help?** Choose an option below to get started.',[...(s.config.modules.applications?[field('Join the staff team','Browse open positions and submit your application.')]:[]),...(s.config.modules.tickets&&s.config.ticketCategory?[field('Get support','Open a private ticket with our staff team.')]:[])],[row(...buttons)]);let posted=null;const old=s.config.publicPanelMessage;if(old?.channel===ch.id&&ch.messages?.fetch){const msg=await ch.messages.fetch(old.id).catch(()=>null);if(msg?.author?.id===client.user.id)posted=await msg.edit(publicPayload).catch(()=>null);}if(!posted)posted=await ch.send(publicPayload);await tx(s=>{if(posted?.id)s.config.publicPanelMessage={channel:ch.id,id:posted.id};log(s,uid,'Public panel posted',ch.id);});go='channels';message='Public panel published or updated.';
   }else if(r==='m_rules'){
     ownerAction();await tx(s=>{Object.assign(s.config,{promotionWeeks:int(v('weeks'),1,52,'Weeks'),strikeLimit:int(v('strikes'),1,30,'Strike threshold'),trialDays:int(v('trial'),1,180,'Trial days'),reportHour:int(v('hour'),0,23,'Report hour')});log(s,uid,'Progression rules updated');});go='rules';
   }else if(r==='m_handbook'||r==='m_interview'){
@@ -356,7 +403,7 @@ async function mutate(c,r,args){
       if(r==='m_revoke'){enabled(s,'discipline');const strike=x.strikes.find(z=>z.id===b&&!z.revoked);assert(strike,'Strike is no longer active.');Object.assign(strike,{revoked:true,revokedBy:uid,revokedAt:now(),revokedReason:v('reason')});log(s,uid,'Strike revoked',a);notify=[a,'A StaffOS strike was revoked in '+i.guild.name+'.'];}
       if(r==='m_eval'){enabled(s,'reviews');x.evaluations.push({at:now(),actor:uid,score:int(v('score'),0,10,'Score'),notes:v('notes')});log(s,uid,'Evaluation created',a);notify=[a,'You received a StaffOS performance evaluation in '+i.guild.name+'. Use /staff to view your history.'];}
       if(r==='m_trial'){enabled(s,'reviews');assert(x.trial?.status==='active','No active trial.');assert(['passed','failed','extended'].includes(b),'Invalid trial decision.');if(b==='extended'){x.trial.due=shift(x.trial.due,int(v('days'),1,90,'Days'));}else{x.trial.status=b;}x.trial.note=v('reason');x.trial.reviewer=uid;log(s,uid,'Trial '+b,a);notify=[a,'Your StaffOS trial was '+b+' in '+i.guild.name+': '+v('reason')];}
-      if(r==='m_task'){enabled(s,'tasks');const due=validDate(v('due'));assert(due>=date(),'Due date cannot be in the past.');const k=id();s.tasks[k]={id:k,uid:a,assignedBy:uid,title:clean(v('title'),80),details:v('details'),due,status:'open',created:now()};log(s,uid,'Task assigned',k);notify=[a,'New StaffOS task in '+i.guild.name+': '+v('title')+' • due '+due+'. Use /staff.'];}
+      if(r==='m_task'){const task=createAssignment(s,{uid:a,actor:uid,title:v('title'),details:v('details'),due:v('due'),repeat:b??'once'});notify=[a,'New StaffOS task in '+i.guild.name+': '+task.title+' · due '+task.due+'. Use /staff.'];}
     });go=r==='m_task'?'tasks':['person',a];
   }else if(r==='m_offboard'){
     enabled(c.s,'reviews');assert(v('confirm')==='OFFBOARD','Type OFFBOARD exactly.');const m=await currentTarget(c,a);assert(m&&m.manageable&&!m.user.bot&&a!==i.guild.ownerId&&a!==uid,'This member cannot be offboarded by the bot.');checkPerson(c,c.s,a);const ids=memberRoles(m).filter(r=>c.s.config.roles[r]);assert(ids.length,'Member already has no configured staff roles.');const me=await i.guild.members.fetchMe(),actor=await i.guild.members.fetch(uid);assert(me.permissions.has(PermissionFlagsBits.ManageRoles),'Bot needs Manage Roles.');assert(owner||actor.roles.highest.comparePositionTo(m.roles.highest)>0,'Discord hierarchy blocks offboarding.');
@@ -443,6 +490,12 @@ client.on(Events.InteractionCreate, async i=>{
   if(!i.isChatInputCommand()&&!i.customId?.startsWith('so|'))return;
   try{
     if(!i.inGuild())throw Error('Use StaffOS inside a server.');
+    if(i.isChatInputCommand()&&i.commandName==='dev'){
+      await ack(i);if(i.options.getSubcommand()!=='hub-setup')throw Error('Unknown developer action.');return await send(i,await hubTool.preview(i));
+    }
+    if(i.isMessageComponent()&&['hubpreview','hubapply'].includes(i.customId?.split('|')[1])){
+      await ack(i);const [,r,nonce]=i.customId.split('|');return await send(i,r==='hubpreview'?await hubTool.preview(i):await hubTool.apply(i,nonce));
+    }
     if(i.isChatInputCommand()&&!commands.some(x=>x.name===i.commandName))return;
     // Modal-opening buttons must be acknowledged with showModal, not deferred.
     if(i.isChatInputCommand())await ack(i);
@@ -546,6 +599,7 @@ async function tick(){
         if(after&&!s.reports[previous])await db.tx(g.id,x=>{snapshotWeek(x,previous);purgeDedup(x);});
         if(after)await sendWeekly(g,previous);
         s=await db.read(g.id);
+        if(s.config.modules.tasks&&Object.values(s.recurringTasks??{}).some(t=>t.active&&t.nextOpen<=date())){const tasks=await db.tx(g.id,x=>generateRecurring(x,g.ownerId));for(const task of tasks)await dm(task.uid,'New recurring StaffOS assignment in '+g.name+': '+task.title+' · due '+task.due+'.');}
         await voiceTick(g,s);
         await dailyAlert(g,s);
       }catch(e){console.warn('Guild maintenance:',g.id,e.message);}
@@ -556,12 +610,14 @@ let timer;
 client.once(Events.ClientReady,async c=>{
   console.log('StaffOS '+U.VERSION+' ready as '+c.user.tag+' • '+db.mode);
   try{
-    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(commands);console.log('Registered five guild commands.');}
+    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(hubSettings?.guildId===g.id?[...commands,DEV_COMMAND]:commands);console.log('Registered five guild commands (plus /dev if this is the official hub).');}
     else {await c.application.commands.set(commands);console.log('Registered five global commands.');}
+    if(hubSettings&&hubSettings.guildId!==process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(hubSettings.guildId);await g.commands.set(process.env.DISCORD_GUILD_ID?[...commands,DEV_COMMAND]:[DEV_COMMAND]);console.log('Registered /dev exclusively in the official hub.');}
   }catch(e){console.error('Command registration failed:',e.message);}
   timer=setInterval(()=>void tick(),5*60000);void tick();
 });
-async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);client.destroy();await db.close();process.exit(0);}
+async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}client.destroy();await db.close();process.exit(0);}
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
+if(dashboardSettings){try{dashboardServer=await startDashboard(dashboardSettings,{client,db,flags:PermissionFlagsBits,dm,roster,assignRole:async(w,u,r,remove)=>applyRole({...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)},u,r,remove),offboard:webOffboard,postPanel:webPostPanel,closeTicket:webCloseTicket});}catch(e){dashboardSettings=null;console.error('Unable to start dashboard:',e.message);}}
 await client.login(TOKEN);
 

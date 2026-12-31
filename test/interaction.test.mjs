@@ -98,7 +98,8 @@ test('guided setup, visual quota editor, filters and direct actions',async()=>{
   p=await modal(ownerId,'m_metric',[roleId,'manual'],{target:'12'});good(p);assert(p.payload.embeds[0].title.includes('quotas'));assert(p.payload.content.includes('12'));assert.equal((await state()).config.roles[roleId].quotas.manual,12);
   good(await modal(ownerId,'m_metric',[roleId,'manual'],{target:'0'}));assert.equal((await state()).config.roles[roleId].quotas.manual,undefined);
   p=await click(managerId,'taskpick');good(p);assert(p.payload.embeds[0].title.includes('Assign a task'));
-  p=await click(managerId,'taskpickselect',[],[staffId]);assert(p.modal?.custom_id==='so|m_task|'+staffId);
+  p=await click(managerId,'taskpickselect',[],[staffId]);good(p);assert(p.payload.embeds[0].title==='Assign work');
+  p=await click(managerId,'taskfrequency',[staffId,'once']);assert(p.modal?.custom_id==='so|m_task|'+staffId+'|once');
   p=await click(managerId,'filterlist',['tasks'],['completed']);good(p);assert(p.payload.embeds[0].description.includes('Completed'));
   p=await click(managerId,'page',['tasks',0,'completed']);good(p);assert(p.payload.embeds[0].description.includes('Completed'));
   p=await click(managerId,'credit',[staffId]);good(p);assert(p.payload.embeds[0].title.includes('Verified'));
