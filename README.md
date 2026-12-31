@@ -1,4 +1,4 @@
-# StaffOS 1.2.1 - Official hub design refresh
+# StaffOS 1.3.0 - Live status, panel manager and native forums
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
@@ -20,7 +20,7 @@ This release includes the full StaffOS 1.2.0 feature set plus an upgraded offici
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.2.1 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 1.3.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -156,7 +156,7 @@ Rules & handbook → Export configuration provides a JSON file containing portab
 
 Tests use a fake Discord transport; they do not contact Discord, use real credentials or modify a real server.
 
-## 1.2.1 Official hub designer
+## Official hub designer
 
 The official hub is separate from customer-server setup. To enable the developer command, configure these Railway or local environment variables:
 
@@ -165,16 +165,16 @@ The official hub is separate from customer-server setup. To enable the developer
 | STAFFOS_HUB_GUILD_ID | The official StaffOS Discord server ID |
 | STAFFOS_DEVELOPER_IDS | Comma-separated trusted Discord **user IDs**, not role IDs |
 
-Restart the bot. The developer must be the server owner or have Discord Administrator permission **and** be on the allowlist. The bot needs Manage Roles, Manage Channels, View Channel, Send Messages, Read Message History, Embed Links, Manage Messages, Use Application Commands and thread permissions used by read-only overrides.
+Restart the bot. The developer must be the server owner or have Discord Administrator permission **and** be on the allowlist. The bot needs Manage Roles, Manage Channels, View Channel, Send Messages, Read Message History, Embed Links, Manage Messages, Use Application Commands, Manage Threads, Create Public Threads, Create Private Threads and Send Messages in Threads. Enable Community in the hub server before setup so Discord allows native forums.
 
-Run **/dev hub-setup**, review the preview, then choose **Apply hub design**. There are six categories, nineteen channels, five color-coordinated staff/tester roles, and thirteen guide panels. The actual Discord bot application ID is used to build the Add StaffOS button; its requested permissions do not include Administrator.
+Run **/dev hub-setup**, review the preview, then choose **Apply hub design**. There are six categories, nineteen active channels (sixteen text channels and three forums), five color-coordinated staff/tester roles, and thirteen guide panels. The actual Discord bot application ID is used to build the Add StaffOS button; its requested permissions do not include Administrator.
 
 | Category | Content |
 |---|---|
 | ✦ START HERE | Welcome, rules, add StaffOS, quick start |
 | ✦ STAFFOS UPDATES | Announcements, changelog, service status |
-| ✦ COMMUNITY | General, suggestions, showcase, private beta feedback |
-| ✦ SUPPORT CENTER | Get help, bug reports, FAQ |
+| ✦ COMMUNITY | General, suggestions forum, showcase gallery forum, private beta feedback |
+| ✦ SUPPORT CENTER | Get help, bug reports forum, FAQ |
 | ✦ STAFF HQ | Staff chat, support queue, moderation log |
 | ✦ DEVELOPMENT | Dev chat, release testing |
 
@@ -182,7 +182,7 @@ Beta feedback is private to manually assigned Beta Testers and hub staff. Staff 
 
 **Upgrading from 1.2.0:** retain your persistent database and environment variables. Re-run the same developer command. The saved channel, category, role, and guide message IDs are reused where still available; existing messages and role memberships are preserved. Four channels are added to a complete 1.2.0 hub. Announcements move into StaffOS Updates; tracked channel names, topics, slowmode, permission overwrites and role colors are refreshed, and existing guide embeds are edited in place. Unrelated roles/channels are not deleted or taken over. The tool refuses same-name untracked resources, including legacy category names. It does not forcibly reorder categories relative to unrelated channels.
 
-The hub only provides public support guidance and private staff areas; private support tickets, automated uptime reporting and automatic moderation logging are not configured by the hub designer. Run normal /setup separately if you want staff management and native tickets for the hub.
+The hub provides public support guidance, live service heartbeats and private staff areas. Private support tickets and automatic moderation logging are not configured by the hub designer. Run normal /setup separately if you want staff management and native tickets for the hub.
 
 ## Smart Setup and recurring assignments (1.2.x)
 
@@ -202,4 +202,23 @@ The bot and browser share the same persistent database and authorization scopes.
 | PORT | Railway supplied port, or 8080 for local use |
 
 Generate a Railway public domain for the service, configure the exact DASHBOARD_URL plus /auth/callback as a Discord OAuth2 redirect, and restart. Use Open web dashboard in /manage. Local HTTP is allowed only for localhost testing. Discord membership and manager scope are checked on each request; sessions expire/re-login after restart. Keep a single bot replica. Real public deployment, Discord OAuth2, and rendering need deployment testing.
+
+
+## 1.3.0 live status, forum migration and panel manager
+
+### Upgrade
+
+Keep your current database and Railway variables. Enable **Community** in Discord Server Settings for the official hub; Discord requires this feature for native forum channels. Grant the bot Manage Threads and its existing channel/role/message/thread permissions, then redeploy and run /dev hub-setup. Review the preview and select Apply hub design.
+
+The designer creates Suggestions and Bug Reports as list-view forums and Showcase as a gallery-view forum. Forum guidelines and tags give members a structure for posts. On upgrade, the three prior text channels are retained in a read-only Discussion Archive category, preserving discussions and message IDs. Existing user-created forum tags are left alone on subsequent repairs. The new forum channels have new IDs; tracked links and generated guides are refreshed.
+
+### Move panels
+
+Run /dev panel, select one of the thirteen hub panels, choose its destination, and confirm. The bot creates or updates the panel in the selected channel and saves that location. The prior bot message becomes a relocation notice when possible; human messages and forum replies are never deleted. Forum destinations get a guide post; the live service status panel must be in a regular text channel. Beta feedback must stay private. Destination permissions are not changed by /dev panel, and subsequent /dev hub-setup runs honor saved destinations.
+
+### Live uptime monitor
+
+The status panel updates once per minute without posting repeated notifications. It tracks Discord gateway readiness and latency, current process uptime, database responsiveness, optional dashboard listener state, and the most recent check. Heartbeat availability measures successful minute slots across up to the latest 24 hours (or since monitoring began if newer); missed slots lower the displayed percentage but are not proof of actual service downtime. History is persisted in the existing database and capped at one day.
+
+If the bot process stops or cannot reach Discord for more than three minutes, the timestamp becomes stale and service availability is unknown. The same process cannot edit a Discord message while it is fully down. Actual offline alerts require a separately hosted monitor; the included bot is not an independent monitor. Dashboard listener health is a local check, not an external reachability check. Real Discord permissions, forum operations, and Railway deployment must be verified after deployment.
 

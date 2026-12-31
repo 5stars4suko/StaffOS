@@ -1,6 +1,7 @@
 import {txt,row} from './ui.mjs';
+import {statusPayload,STATUS_TITLE} from './status.mjs';
 
-export const HUB_BRAND_REVISION='1.2.1';
+export const HUB_BRAND_REVISION='1.3.0';
 export const HUB_ROLES=[
   {key:'developer',name:'StaffOS Developer',color:0xA78BFA},
   {key:'admin',name:'StaffOS Administrator',color:0xF4BF75},
@@ -20,7 +21,7 @@ export const HUB_CATEGORIES=[
   cat('updates','✦  STAFFOS UPDATES','PRODUCT UPDATES','public',[
     chan('announcements','📢・announcements','announcements','read','Official StaffOS news, product updates, and announcements.'),
     chan('changelog','📝・changelog','changelog','read','Release notes and new features.'),
-    chan('status','📡・service-status','status','read','Official maintenance and availability notices; not an automatic status feed.')
+    chan('status','📡・service-status','status','read','Live service heartbeat, uptime, latency and availability. Refreshes every minute.')
   ]),
   cat('community','✦  COMMUNITY','COMMUNITY','public',[
     chan('general','💬・general','general','public','Meet other server owners and talk about staff management.'),
@@ -44,6 +45,11 @@ export const HUB_CATEGORIES=[
   ])
 ];
 
+export const HUB_FORUMS={
+  suggestions:{title:'How to suggest a feature',guidelines:'One idea per post. Include the proposed feature, current problem, and expected benefit. Search for duplicates first.',tags:['Feature idea','Improvement','UI / UX','Integration','Under review','Planned','Released'],layout:1},
+  showcase:{title:'Showcase guidelines',guidelines:'Share one setup or workflow per post. Include screenshots if useful, and remove credentials, private staff data and identifying details.',tags:['Staff setup','Workflow','Dashboard','Community','Other'],layout:2},
+  bugs:{title:'Bug report guidelines',guidelines:'One bug per post: include StaffOS version, command, reproduction steps, expected and actual behavior, and sanitized errors. Never post tokens or private information.',tags:['Setup','Discord bot','Web dashboard','Permissions','Other','Investigating','Fixed'],layout:1}
+};
 export const HUB_GUIDE_LEGACY_TITLES={
   start:'Welcome to StaffOS',rules:'Community rules',faq:'StaffOS quick guide',
   bugs:'Report a bug',suggestions:'Suggest an improvement',status:'Service status'
@@ -97,7 +103,7 @@ export function guidePayloads({guildId,channels,botId,flags,avatar}){
     changelog:guide('Release notes','Explore improvements as new versions arrive. Release notes are published here by the StaffOS team.',[
       field('What you’ll find','New features, bug fixes, migration notes and instructions for using updates.')
     ],[go('Announcements','announcements','📢')],PURPLE),
-    status:guide('Service updates','Official maintenance notices, known incidents and restoration updates are posted here.\n\nThis is a manual updates channel, not a live uptime monitor.',[],[go('Get help','help','🙋'),go('Report an issue','bugs','🐞')],BLUE),
+    status:statusPayload(null,null,[row(go('Get help','help','🙋'),go('Report an issue','bugs','🐞'))]),
     suggestions:guide('Shape the future of StaffOS','Good ideas start with a real problem. Tell us what you want to improve and why it would help server owners.',[
       field('Suggestion format','**Feature:** What should change?\n**Problem:** What is difficult now?\n**Benefit:** Who would it help?')
     ],[],AMBER),

@@ -1,5 +1,13 @@
 # StaffOS Roadmap & Release Notes
 
+## 1.3.0 - Hub live services and forums
+
+- Live service status panel refreshes every minute with bot connection, gateway latency, process uptime, storage, optional dashboard listener health, last heartbeat and up-to-24-hour heartbeat availability. Missed samples lower availability; stale status is explicitly unknown. Independent offline notifications require monitoring outside the bot process.
+- New developer-only /dev panel lets authorized developers select and move any of the thirteen hub panels to a text channel or forum (status requires text). Tracked panel location persists, and the old bot message becomes a relocation notice rather than deleting user history.
+- Native Suggestions, Showcase and Bug Reports forums have posting guidelines, tags, list/gallery layouts and discussion permissions. Existing tracked text channels migrate to a read-only Discussion Archive category. Community server feature is required before applying; no channels are deleted.
+- 27 automated tests passed; live Discord forum provisioning and Railway deployment remain unverified.
+
+
 ## 1.2.1 - Branded official hub
 
 - Redesigned six official-hub categories and nineteen text channels using a consistent purple identity, emoji channel labels, and clearer channel topics.

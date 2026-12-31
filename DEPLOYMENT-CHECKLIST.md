@@ -31,3 +31,11 @@ Use a separate test Discord application/server before enabling StaffOS on a prod
 - [ ] Verify emoji names, bot avatar, channel links and Add StaffOS invite on desktop and mobile.
 - [ ] Confirm Beta Tester access to beta feedback only, not private staff or development channels. Confirm public guides are read-only.
 - [ ] Confirm reapply updates owned channel settings and does not duplicate guides or delete unrelated resources.
+
+## 1.3.0 hub checks
+
+- [ ] Enable Community and confirm setup refuses without it.
+- [ ] Verify Suggestions, Showcase and Bug Reports are forums, with tags, list/gallery layouts, starter posts and normal members able to post and reply.
+- [ ] Verify old chats remain read-only in Discussion Archive and their history survives.
+- [ ] Move a guide and the live status panel via /dev panel; check previous bot messages become relocation notices, saved IDs survive restarts, and /dev hub-setup respects destinations.
+- [ ] Observe the live status panel for several minutes. Confirm a single message updates, heartbeat history survives restart, and stale timestamps are treated as unknown.

@@ -6,9 +6,11 @@ import * as O from './onboarding.mjs';
 import { dashboardConfig,startDashboard } from './web.mjs';
 import { REPEATS,createAssignment,generateRecurring,changeRecurring } from './recurring.mjs';
 import { DEV_COMMAND,hubConfig,createHubTool } from './hub.mjs';
+import { STATUS_INTERVAL_MS } from './status.mjs';
 const {MODULES,METRICS,clean,id,now,date,week,shift,int,validDate,staffRecord,syncStaff,roleFor,managerScope,canRole,canPerson,log,addCredit,activeStrikes,progress,streak,inbox,snapshotWeek,purgeDedup,nextRole}=D;
 const {cid,button,primary,success,danger,row,selector,entity,txt,back,modal,list,role,mention,channel,scopedStaff}=U;
 let dashboardSettings=null,dashboardServer=null;
+const dashboardRequested=!!(process.env.DASHBOARD_URL||process.env.DISCORD_CLIENT_SECRET||process.env.DISCORD_CLIENT_ID);
 try{dashboardSettings=dashboardConfig();}catch(e){console.warn('Dashboard disabled:',e.message);}
 const TOKEN=process.env.DISCORD_TOKEN;
 if(!TOKEN)throw Error('Set DISCORD_TOKEN in Railway variables or .env.');
@@ -491,10 +493,20 @@ client.on(Events.InteractionCreate, async i=>{
   try{
     if(!i.inGuild())throw Error('Use StaffOS inside a server.');
     if(i.isChatInputCommand()&&i.commandName==='dev'){
-      await ack(i);if(i.options.getSubcommand()!=='hub-setup')throw Error('Unknown developer action.');return await send(i,await hubTool.preview(i));
+      await ack(i);const sub=i.options.getSubcommand();
+      if(sub==='panel')return await send(i,await hubTool.panelMenu(i));
+      if(sub==='hub-setup')return await send(i,await hubTool.preview(i));
+      throw Error('Unknown developer action.');
     }
-    if(i.isMessageComponent()&&['hubpreview','hubapply'].includes(i.customId?.split('|')[1])){
-      await ack(i);const [,r,nonce]=i.customId.split('|');return await send(i,r==='hubpreview'?await hubTool.preview(i):await hubTool.apply(i,nonce));
+    if(i.isMessageComponent()&&['hubpreview','hubapply','hubpanels','hubpanelpick','hubpanelchannel','hubpanelapply'].includes(i.customId?.split('|')[1])){
+      await ack(i);const [,r,a]=i.customId.split('|');let payload;
+      if(r==='hubpreview')payload=await hubTool.preview(i);
+      else if(r==='hubapply')payload=await hubTool.apply(i,a);
+      else if(r==='hubpanels')payload=await hubTool.panelMenu(i);
+      else if(r==='hubpanelpick')payload=await hubTool.panelPick(i,i.values?.[0]);
+      else if(r==='hubpanelchannel')payload=await hubTool.panelConfirm(i,a,i.values?.[0]);
+      else payload=await hubTool.panelApply(i,a);
+      await send(i,payload);if(r==='hubapply'||r==='hubpanelapply')void statusTick();return;
     }
     if(i.isChatInputCommand()&&!commands.some(x=>x.name===i.commandName))return;
     // Modal-opening buttons must be acknowledged with showModal, not deferred.
@@ -606,7 +618,15 @@ async function tick(){
     }
   }finally{busy=false;}
 }
-let timer;
+let timer,statusTimer,lastStatusError='';
+async function statusTick(){
+  if(stopping||!hubSettings||!client.user)return;
+  const guild=client.guilds.cache.get(hubSettings.guildId);if(!guild)return;
+  try{
+    await hubTool.refreshStatus(guild,{id:client.user.id,user:client.user},{at:Date.now(),gateway:client.isReady(),ping:client.ws?.ping,uptime:process.uptime(),dashboard:dashboardRequested?(dashboardServer?.listening?'running':'unavailable'):'disabled'});
+    lastStatusError='';
+  }catch(e){const msg=String(e.message??e);if(msg!==lastStatusError)console.warn('Hub status:',msg);lastStatusError=msg;}
+}
 client.once(Events.ClientReady,async c=>{
   console.log('StaffOS '+U.VERSION+' ready as '+c.user.tag+' • '+db.mode);
   try{
@@ -615,8 +635,9 @@ client.once(Events.ClientReady,async c=>{
     if(hubSettings&&hubSettings.guildId!==process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(hubSettings.guildId);await g.commands.set(process.env.DISCORD_GUILD_ID?[...commands,DEV_COMMAND]:[DEV_COMMAND]);console.log('Registered /dev exclusively in the official hub.');}
   }catch(e){console.error('Command registration failed:',e.message);}
   timer=setInterval(()=>void tick(),5*60000);void tick();
+  if(hubSettings){statusTimer=setInterval(()=>void statusTick(),STATUS_INTERVAL_MS);void statusTick();}
 });
-async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}client.destroy();await db.close();process.exit(0);}
+async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);clearInterval(statusTimer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}client.destroy();await db.close();process.exit(0);}
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
 if(dashboardSettings){try{dashboardServer=await startDashboard(dashboardSettings,{client,db,flags:PermissionFlagsBits,dm,roster,assignRole:async(w,u,r,remove)=>applyRole({...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)},u,r,remove),offboard:webOffboard,postPanel:webPostPanel,closeTicket:webCloseTicket});}catch(e){dashboardSettings=null;console.error('Unable to start dashboard:',e.message);}}
 await client.login(TOKEN);
