@@ -24,3 +24,10 @@ Use a separate test Discord application/server before enabling StaffOS on a prod
 - [ ] If dashboard is enabled, verify the HTTPS domain and exact OAuth2 callback, log in as owner/manager/regular member, test server isolation, role revocation, and shared Discord/web records.
 - [ ] If official hub is enabled, verify /dev only registers in that server; unlisted users and other guilds cannot invoke it. Review the preview and apply in a test hub first.
 - [ ] Confirm all public and private channel permissions with a regular member and trusted staff. Verify rerunning does not duplicate resources, and unrelated resources remain unchanged.
+
+## 1.2.1 hub design acceptance
+
+- [ ] Preview and apply /dev hub-setup on a test hub with the same persistent database. Verify legacy channel IDs, messages and role membership survive.
+- [ ] Verify emoji names, bot avatar, channel links and Add StaffOS invite on desktop and mobile.
+- [ ] Confirm Beta Tester access to beta feedback only, not private staff or development channels. Confirm public guides are read-only.
+- [ ] Confirm reapply updates owned channel settings and does not duplicate guides or delete unrelated resources.

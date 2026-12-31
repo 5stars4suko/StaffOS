@@ -1,8 +1,8 @@
-# StaffOS 1.2.0 - Owner experience, web dashboard & official hub
+# StaffOS 1.2.1 - Official hub design refresh
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This release includes all StaffOS 1.0.0 and 1.1.0 workflows plus Smart Setup, a guided owner control center, recurring assignments, the optional browser dashboard, and a developer-only official hub builder. Existing configuration and staff records remain compatible. No database reset or new bot token is required; new environment variables are optional.
+This release includes the full StaffOS 1.2.0 feature set plus an upgraded official hub design. It retains Smart Setup, a guided owner control center, recurring assignments, the optional browser dashboard, and a developer-only official hub builder. Existing configuration and staff records remain compatible. No database reset or new bot token is required; new environment variables are optional.
 
 ## Start here — Railway (recommended)
 
@@ -20,7 +20,7 @@ This release includes all StaffOS 1.0.0 and 1.1.0 workflows plus Smart Setup, a 
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.2.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 1.2.1 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -155,3 +155,51 @@ Rules & handbook → Export configuration provides a JSON file containing portab
     npm run check
 
 Tests use a fake Discord transport; they do not contact Discord, use real credentials or modify a real server.
+
+## 1.2.1 Official hub designer
+
+The official hub is separate from customer-server setup. To enable the developer command, configure these Railway or local environment variables:
+
+| Variable | Value |
+|---|---|
+| STAFFOS_HUB_GUILD_ID | The official StaffOS Discord server ID |
+| STAFFOS_DEVELOPER_IDS | Comma-separated trusted Discord **user IDs**, not role IDs |
+
+Restart the bot. The developer must be the server owner or have Discord Administrator permission **and** be on the allowlist. The bot needs Manage Roles, Manage Channels, View Channel, Send Messages, Read Message History, Embed Links, Manage Messages, Use Application Commands and thread permissions used by read-only overrides.
+
+Run **/dev hub-setup**, review the preview, then choose **Apply hub design**. There are six categories, nineteen channels, five color-coordinated staff/tester roles, and thirteen guide panels. The actual Discord bot application ID is used to build the Add StaffOS button; its requested permissions do not include Administrator.
+
+| Category | Content |
+|---|---|
+| ✦ START HERE | Welcome, rules, add StaffOS, quick start |
+| ✦ STAFFOS UPDATES | Announcements, changelog, service status |
+| ✦ COMMUNITY | General, suggestions, showcase, private beta feedback |
+| ✦ SUPPORT CENTER | Get help, bug reports, FAQ |
+| ✦ STAFF HQ | Staff chat, support queue, moderation log |
+| ✦ DEVELOPMENT | Dev chat, release testing |
+
+Beta feedback is private to manually assigned Beta Testers and hub staff. Staff HQ is staff-only, and Development is developer-only (Discord owner/Administrator bypasses channel restrictions by design). Documentation and updates are read-only for regular members. Public support and feedback channels use short slowmode. Staff roles are not assigned automatically and do not receive server-wide elevated permission grants.
+
+**Upgrading from 1.2.0:** retain your persistent database and environment variables. Re-run the same developer command. The saved channel, category, role, and guide message IDs are reused where still available; existing messages and role memberships are preserved. Four channels are added to a complete 1.2.0 hub. Announcements move into StaffOS Updates; tracked channel names, topics, slowmode, permission overwrites and role colors are refreshed, and existing guide embeds are edited in place. Unrelated roles/channels are not deleted or taken over. The tool refuses same-name untracked resources, including legacy category names. It does not forcibly reorder categories relative to unrelated channels.
+
+The hub only provides public support guidance and private staff areas; private support tickets, automated uptime reporting and automatic moderation logging are not configured by the hub designer. Run normal /setup separately if you want staff management and native tickets for the hub.
+
+## Smart Setup and recurring assignments (1.2.x)
+
+Use /setup -> Smart Setup to review automatically detected staff roles and matching channels. Suggestions only fill missing configuration; no automatic manager permissions are granted. Use /manage -> Getting started for the live checklist, and Learn StaffOS for guides and practice mode.
+
+Assign work from /manage, then select one time, daily, weekly or every two weeks. Staff submit work for verification. Recurring schedules can be paused/resumed; missed periods are not backfilled, and the schedule pauses if the original manager loses scope or the staff member becomes inactive.
+
+## Optional web dashboard (1.2.x)
+
+The bot and browser share the same persistent database and authorization scopes. Configure:
+
+| Variable | Value |
+|---|---|
+| DASHBOARD_URL | HTTPS public origin of the StaffOS service |
+| DISCORD_CLIENT_ID | Discord application ID |
+| DISCORD_CLIENT_SECRET | Discord OAuth2 client secret (keep private) |
+| PORT | Railway supplied port, or 8080 for local use |
+
+Generate a Railway public domain for the service, configure the exact DASHBOARD_URL plus /auth/callback as a Discord OAuth2 redirect, and restart. Use Open web dashboard in /manage. Local HTTP is allowed only for localhost testing. Discord membership and manager scope are checked on each request; sessions expire/re-login after restart. Keep a single bot replica. Real public deployment, Discord OAuth2, and rendering need deployment testing.
+

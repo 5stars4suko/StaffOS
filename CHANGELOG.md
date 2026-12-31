@@ -1,5 +1,14 @@
 # StaffOS Roadmap & Release Notes
 
+## 1.2.1 - Branded official hub
+
+- Redesigned six official-hub categories and nineteen text channels using a consistent purple identity, emoji channel labels, and clearer channel topics.
+- Thirteen branded guide embeds covering onboarding, installation, quick setup, announcements, updates, support, reports, feedback and FAQs. Actual link buttons navigate to the configured hub channels; the Add StaffOS invite is generated from the bot application ID with limited requested permissions.
+- Dedicated add-staffos, quick-start, showcase and private beta-feedback channels; support/feedback slowmode and refreshed role colors.
+- Existing 1.2.0 hub upgrades in place using saved IDs: preserve messages and role membership, move announcements into updates, refresh tracked guides, and add only missing resources. Existing unrelated roles and channels remain untouched.
+- 25 automated tests passed, including legacy-hub migration, navigation, beta privacy and rerun checks. Live Discord API and rendering remain unverified.
+
+
 ## 1.2.0 - Owner experience + official hub
 
 - Smart Setup previews detected staff roles and relevant channels without granting manager access.

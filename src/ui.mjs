@@ -1,6 +1,6 @@
 import { MODULES,METRICS,week,progress,streak,activeStrikes,inbox,canPerson,canRole,nextRole,date,clean,shift } from './domain.mjs';
 
-export const VERSION='1.2.0';
+export const VERSION='1.2.1';
 export const cid=(...parts)=>['so',...parts].join('|');
 export const color=0x8B71D6;
 const ICONS={manage:'\u{1F3E0}',staff:'\u{1F464}',setup:'\u2699\uFE0F',wizard:'\u{1F9ED}',team:'\u{1F465}',inbox:'\u{1F4E5}',quotas:'\u{1F4CA}',recruit:'\u{1F4CB}',tickets:'\u{1F3AB}',tasks:'\u2705',mytasks:'\u2705',taskpick:'\u2795',leaves:'\u{1F4C5}',myleave:'\u{1F4C5}',newleave:'\u{1F4C5}',reports:'\u{1F6E1}\uFE0F',progression:'\u{1F4C8}',training:'\u{1F393}',mytraining:'\u{1F393}',weekly:'\u{1F4CA}',audit:'\u{1F4DC}',roles:'\u{1F465}',setuproles:'\u2795',quickmanagers:'\u{1F513}',modules:'\u{1F9E9}',channels:'\u{1F4AC}',rules:'\u{1F4D8}',permissions:'\u{1F50E}',apply:'\u{1F4DD}',myapps:'\u{1F4CB}',handbook:'\u{1F4D6}',shiftpanel:'\u23F0',clockin:'\u23F0',clockout:'\u23F0',myhistory:'\u{1F4DC}',history:'\u{1F4DC}',findstaff:'\u{1F50D}',sync:'\u{1F504}'};
@@ -210,3 +210,4 @@ export function leaveView(l,manager){
 export function ticketView(t,staff,canClaim=staff,canResolve=staff){
   return txt('Support ticket \u2022 '+t.title,t.details,[field('Requester',mention(t.uid),true),field('Status',badge(t.status),true),field('Assigned',t.claimed?mention(t.claimed):'Unclaimed',true),field('Channel',channel(t.channel),true)],[...(t.status==='open'&&(canClaim||canResolve)?[row(...(canClaim?[primary('Claim ticket','ticketclaim',t.id)]:[]),...(canResolve?[success('Resolve ticket','ticketresolve',t.id)]:[]))]:[]),back(staff?'tickets':'mytickets')],t.status==='resolved'?0x42BF89:color);
 }
+
