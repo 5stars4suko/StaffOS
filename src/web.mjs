@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import { randomBytes,createHash,timingSafeEqual } from 'node:crypto';
 import { URL,URLSearchParams } from 'node:url';
+import { safeError } from './diagnostics.mjs';
 import { webSnapshot,webAction } from './web-actions.mjs';
 import { managerScope,roleFor,syncStaff,clean } from './domain.mjs';
 
@@ -43,7 +44,8 @@ export async function startDashboard(config,services){
   const {client,db}=services,secure=config.secure,sidName=secure?'__Host-staffos-session':'staffos-session',authName=secure?'__Host-staffos-oauth':'staffos-oauth';
   const pending=new Map(),sessions=new Map();
   const assets=new Map();for(const [path,name,type] of [['/','index.html','text/html; charset=utf-8'],['/style.css','style.css','text/css; charset=utf-8'],['/app.js','app.js','text/javascript; charset=utf-8']])assets.set(path,{body:await fs.readFile(new URL('./web/'+name,import.meta.url)),type});
-  try{assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-logo.webp',import.meta.url)),type:'image/webp'});}catch(e){if(e.code!=='ENOENT')throw e;assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-mark.svg',import.meta.url)),type:'image/svg+xml'});}
+  try{assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-logo.png',import.meta.url)),type:'image/png'});}
+  catch(e){if(e.code!=='ENOENT')throw e;try{assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-logo.webp',import.meta.url)),type:'image/webp'});}catch(f){if(f.code!=='ENOENT')throw f;assets.set('/brand-logo',{body:await fs.readFile(new URL('./web/brand-mark.svg',import.meta.url)),type:'image/svg+xml'});}}
   function prune(){const t=Date.now();for(const [k,v] of pending)if(v.expires<t)pending.delete(k);for(const [k,v] of sessions)if(v.expires<t)sessions.delete(k);}
   async function context(session,gid){
     if(!client.isReady())throw err(503,'StaffOS is connecting to Discord. Try again shortly.');
@@ -69,6 +71,7 @@ export async function startDashboard(config,services){
       prune();const u=new URL(req.url,config.url),path=u.pathname,method=req.method;
       if(method==='GET'&&assets.has(path)){const a=assets.get(path);res.writeHead(200,{'Content-Type':a.type});return res.end(a.body);}
       if(method==='GET'&&path==='/health')return json(200,{ok:true,discordReady:client.isReady(),dashboardReady:!config.disabled});
+      if(method==='GET'&&path==='/ready')return json(client.isReady()?200:503,{ready:client.isReady()});
       if(config.disabled){if(method==='GET'&&path==='/api/session')return json(200,{authenticated:false,dashboardReady:false,message:'The web server is running, but Discord sign-in is not configured. Ask the StaffOS host to set DASHBOARD_URL, DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET.'});return json(503,{error:'Dashboard sign-in is not configured.'});}
       if(method==='GET'&&path==='/auth/login'){
         if(pending.size>=1500)throw err(429,'Too many sign-in attempts. Try again in a few minutes.');
@@ -116,13 +119,27 @@ export async function startDashboard(config,services){
         if(method==='POST'&&match[2]==='action'){
           const body=await readBody(req);
           if(typeof body.action!=='string'||body.action.length>50)throw err(400,'Choose a valid action.');
-          try{return json(200,await webAction(c,body.action,body,services));}catch(e){return json(400,{error:clean(e.message,400)});}
+          // Serialize browser retries per active session and server. A repeated request key
+          // receives the original successful response, not another staff mutation.
+          const requestId=req.headers['x-staffos-request-id'];
+          if(requestId!==undefined&&(!/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)))throw err(400,'Invalid request reference.');
+          const key=match[1]+':'+requestId;
+          session.mutations??=new Map();session.busyGuilds??=new Set();
+          const signature=createHash('sha256').update(JSON.stringify(body)).digest('hex');
+          const prior=requestId&&session.mutations.get(key);
+          if(prior){if(prior.signature!==signature)throw err(409,'Request reference already used. Refresh before retrying.');return json(200,prior.result);}
+          if(session.busyGuilds.has(match[1]))throw err(409,'A change is already being saved. Please wait.');
+          session.busyGuilds.add(match[1]);
+          try{const result=await webAction(c,body.action,body,services);
+            if(requestId){if(session.mutations.size>=200)session.mutations.delete(session.mutations.keys().next().value);session.mutations.set(key,{signature,result});}
+            return json(200,result);
+          }catch(e){return json(400,{error:safeError(e)});}finally{session.busyGuilds.delete(match[1]);}
         }
       }
       return json(404,{error:'Page not found.'});
     }catch(e){if(!e.status)console.warn('Dashboard request:',e.message);return json(e.status??500,{error:e.status?e.message:'Unable to process this request. Try again.'});}
   });
-  server.requestTimeout=30000;server.headersTimeout=15000;
+  server.requestTimeout=30000;server.headersTimeout=15000;server.keepAliveTimeout=5000;server.maxRequestsPerSocket=200;
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(config.port,'0.0.0.0',resolve);});console.log('StaffOS web '+(config.disabled?'setup page':'dashboard')+' listening on '+config.port);
   return server;
 }

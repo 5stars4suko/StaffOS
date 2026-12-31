@@ -1,8 +1,8 @@
-# StaffOS 1.5.0 - Simple Discord setup and management
+# StaffOS 2.0.0 — Staff management workspace
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This release includes the full StaffOS 1.2.0 feature set plus an upgraded official hub design. It retains Smart Setup, a guided owner control center, recurring assignments, the optional browser dashboard, and a developer-only official hub builder. Existing configuration and staff records remain compatible. No database reset or new bot token is required; new environment variables are optional.
+This compatibility-preserving major release upgrades the Discord UI, setup review, task lifecycle, web workspace and diagnostics while retaining existing staff workflows and data. See RELEASE-NOTES.md, MIGRATION.md, TEST-RESULTS.md and DEPLOYMENT-CHECKLIST.md. Live Discord/Railway acceptance is required before production. No new token or destructive database migration is required.
 
 ## Start here — Railway (recommended)
 
@@ -20,7 +20,7 @@ This release includes the full StaffOS 1.2.0 feature set plus an upgraded offici
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 1.5.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 2.0.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -66,9 +66,9 @@ In Role settings, choose **Set weekly quotas**, select a named metric, then ente
 - **Channels**: choose a private management text channel for aggregate reports, category for native tickets, and a text channel for a public application/support panel. You can skip these if not needed.
 - **Rules & handbook**: customize promotion weeks, strike limit, trial days, UTC report time, onboarding and interview questions.
 - **Permission check**: correct missing permissions for enabled features.
-- **Finish setup**: sync your Discord roster. If it fails, enable Server Members Intent and use /manage → Staff team → Sync roster.
+- **Finish setup**: sync your Discord roster. If it fails, enable Server Members Intent and use /staffos → Manage staff → Sync roster.
 - **Post public panel** after activation if you configured a public channel.
-- Create your first opening via /manage → Applications & interviews → Manage openings → Create opening.
+- Create your first opening via /staffos → Staff applications → Create a position.
 
 ## How each system works
 
@@ -188,7 +188,7 @@ The hub provides public support guidance, live service heartbeats and private st
 
 ## Smart Setup and recurring assignments (1.2.x)
 
-Use /setup -> Smart Setup to review automatically detected staff roles and matching channels. Suggestions only fill missing configuration; no automatic manager permissions are granted. Use /manage -> Getting started for the live checklist, and Learn StaffOS for guides and practice mode.
+Use /setup -> Auto Setup to review automatically detected staff roles and matching channels. Suggestions only fill missing configuration; no automatic manager permissions are granted. Use /setup -> Launch checklist for the live checklist, and Learn StaffOS for guides and practice mode.
 
 Assign work from /manage, then select one time, daily, weekly or every two weeks. Staff submit work for verification. Recurring schedules can be paused/resumed; missed periods are not backfilled, and the schedule pauses if the original manager loses scope or the staff member becomes inactive.
 
@@ -231,3 +231,7 @@ If the bot process stops or cannot reach Discord for more than three minutes, th
 - Redesigned Discord login, responsive workspace, grouped navigation, live server selector, sync indicators, actionable inbox, summary metrics, quick actions, staff avatars, status labels, search results and management dialogs.
 - Existing dashboard data, management roles and actions are preserved. Server changes discard stale responses. No sample data is included in the release.
 - If PORT is set but Discord OAuth settings are incomplete, the web server shows a setup diagnostic instead of enabling an insecure login. The /manage welcome panel now includes the dashboard link when configured.
+
+## Developer diagnostics
+
+Use /dev diagnostics only in the configured official hub with a trusted developer user ID and Administrator (or actual hub owner). It reports gateway, storage, dashboard and recent sanitized references. The public /health endpoint remains a liveness probe; /ready reflects the Discord gateway readiness.

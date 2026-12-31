@@ -1,10 +1,10 @@
 import { MODULES,METRICS,week,progress,streak,activeStrikes,inbox,canPerson,canRole,nextRole,date,clean,shift } from './domain.mjs';
 
-export const VERSION='1.5.0';
+export const VERSION='2.0.0';
 export const cid=(...parts)=>['so',...parts].join('|');
-export const color=0x8B71D6;
+export const color=0x8E35F7;
 const ICONS={manage:'\u{1F3E0}',staff:'\u{1F464}',setup:'\u2699\uFE0F',wizard:'\u{1F9ED}',team:'\u{1F465}',inbox:'\u{1F4E5}',quotas:'\u{1F4CA}',recruit:'\u{1F4CB}',tickets:'\u{1F3AB}',tasks:'\u2705',mytasks:'\u2705',taskpick:'\u2795',leaves:'\u{1F4C5}',myleave:'\u{1F4C5}',newleave:'\u{1F4C5}',reports:'\u{1F6E1}\uFE0F',progression:'\u{1F4C8}',training:'\u{1F393}',mytraining:'\u{1F393}',weekly:'\u{1F4CA}',audit:'\u{1F4DC}',roles:'\u{1F465}',setuproles:'\u2795',quickmanagers:'\u{1F513}',modules:'\u{1F9E9}',channels:'\u{1F4AC}',rules:'\u{1F4D8}',permissions:'\u{1F50E}',apply:'\u{1F4DD}',myapps:'\u{1F4CB}',handbook:'\u{1F4D6}',shiftpanel:'\u23F0',clockin:'\u23F0',clockout:'\u23F0',myhistory:'\u{1F4DC}',history:'\u{1F4DC}',findstaff:'\u{1F50D}',sync:'\u{1F504}'};
-export const button=(label,...args)=>({type:2,style:2,label:clean(label,80),custom_id:cid(...args),...(ICONS[args[0]]?{emoji:{name:ICONS[args[0]]}}:{})});
+export const button=(label,...args)=>({type:2,style:2,label:clean(label,80),custom_id:cid(...args)});
 export const primary=(label,...args)=>({...button(label,...args),style:1});
 export const success=(label,...args)=>({...button(label,...args),style:3});
 export const danger=(label,...args)=>({...button(label,...args),style:4});
@@ -186,7 +186,7 @@ export function person(s,uid,scope,actor,name=null){
   const quick=[r.active&&s.config.modules.tasks?primary('Assign task','assigntask',uid):null,r.active&&s.config.modules.reviews?button('Give feedback','eval',uid):null,r.active&&s.config.modules.quotas?button('Record work','credit',uid):null].filter(Boolean);
   return txt('Staff profile · '+(name??s.config.roles[r.role]?.name??'Archived staff'),mention(uid)+' · '+role(r.role)+'\n'+(r.active?'\u{1F7E2} Active':'\u26AA Archived')+' · Joined '+r.joined.slice(0,10),[
     field('Weekly goals',s.config.modules.quotas?quotaLines(p):'No weekly goals enabled'),field('Active strikes',String(activeStrikes(r)),true),field('Weeks meeting goals',streak(s,uid)+' weeks',true),
-    field('Next rank',role(n),true),field('Trial',r.trial?.status==='active'?r.trial.due:status(r.trial?.status??'None'),true)
+    field('Next rank',role(n),true),field('Trial',r.trial?.status==='active'?r.trial.due:status(r.trial?.status??'None'),true),field('Responsibilities',s.config.roles[r.role]?.responsibilities||'Not configured'),field('Completed work',String(Object.values(s.tasks).filter(t=>t.uid===uid&&t.status==='completed').length)+' verified task(s)',true),field('Approved inactivity',p.leaveDays+' day(s) this week',true),field('Training',String(Object.values(r.training??{}).filter(t=>t.passed).length)+' passed',true)
   ],[...(quick.length?[row(...quick)]:[]),selector('More staff actions','personaction',opts,uid),row(button('History','history',uid),button('Back to team',r.active?'team':'archived'),button('Management','manage'))]);
 }
 export function roles(s){
@@ -220,7 +220,7 @@ export function appView(s,a){
   return txt('Recruitment \u2022 '+a.position,'Submitted '+a.created.slice(0,10),fields,[...(pending?[row(primary('Schedule interview','interview',a.id),button('Record evaluation','appscore',a.id)),row(success('Accept application','appdecision',a.id,'accepted'),danger('Deny application','appdecision',a.id,'denied'))]:a.status==='accepted'&&!a.roleAssigned?[row(primary('Assign position role','appassign',a.id))]:[]),row(button('Full answers','appanswers',a.id),button('Back to recruitment','recruit'))],a.status==='accepted'?0x42BF89:a.status==='denied'?0xD96877:color);
 }
 export function taskView(t,manager){
-  return txt('Assignment \u2022 '+t.title,t.details,[field('Assigned to',mention(t.uid),true),field('Due',t.due,true),field('Status',badge(t.status),true),field('Submission',t.submission||'No submission'),field('Review feedback',t.note||'None')],[...(manager&&['open','submitted'].includes(t.status)?[row(...(t.status==='submitted'?[success('Verify completion','taskapprove',t.id),button('Return for revision','taskreturn',t.id)]:[]),button('Reassign','taskreassign',t.id),danger('Cancel task','taskcancel',t.id))]:!manager&&t.status==='open'?[row(primary('Submit completion','tasksubmit',t.id))]:[]),back(manager?'tasks':'mytasks')],t.status==='completed'?0x42BF89:color);
+  return txt('Assignment \u2022 '+t.title,t.details,[field('Assigned to',mention(t.uid),true),field('Due',t.due,true),field('Status',badge(t.status),true),field('Submission',t.submission||'No submission'),field('Review feedback',t.note||'None'),...(manager&&t.history?.length?[field('Recent task history',t.history.slice(-6).map(x=>x.at.slice(0,10)+' · '+status(x.action)+(x.detail?' — '+clean(x.detail,100):'')).join('\n'))]:[])],[...(manager&&['open','submitted'].includes(t.status)?[row(...(t.status==='submitted'?[success('Verify completion','taskapprove',t.id),button('Return for revision','taskreturn',t.id)]:[]),button('Reassign','taskreassign',t.id),danger('Cancel task','taskcancel',t.id))]:!manager&&t.status==='open'?[row(primary('Submit completion','tasksubmit',t.id))]:[]),back(manager?'tasks':'mytasks')],t.status==='completed'?0x42BF89:color);
 }
 export function leaveView(l,manager){
   return txt('Inactivity request',l.reason,[field('Member',mention(l.uid),true),field('Dates',l.from+' to '+l.to,true),field('Status',badge(l.status),true),field('Decision',l.note||'Pending')],[...(manager&&l.status==='pending'?[row(success('Approve leave','leavedecl',l.id,'approved'),danger('Deny leave','leavedecl',l.id,'denied'))]:!manager&&l.status==='pending'?[row(danger('Withdraw','leavewithdraw',l.id))]:[]),back(manager?'leaves':'myleave')],l.status==='approved'?0x42BF89:l.status==='denied'?0xD96877:color);

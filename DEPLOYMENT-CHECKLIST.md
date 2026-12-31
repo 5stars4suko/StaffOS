@@ -3,7 +3,7 @@
 Use a separate test Discord application/server before enabling StaffOS on a production community.
 
 - [ ] Enable Server Members Intent. Install application and bot with necessary permissions. Keep token in hosting secrets.
-- [ ] Confirm startup and five slash commands; run /setup as owner, add roles, set manager ranks/departments, enable modules, finish and sync roster.
+- [ ] Confirm startup and seven slash commands; run /setup as owner, add roles, set manager ranks/departments, enable modules, finish and sync roster.
 - [ ] Confirm a regular member cannot open management records; confirm a manager cannot view peers, managers above them, other departments or their own review.
 - [ ] Configure quotas for a test role. Open a native support ticket as a nonstaff member, claim and resolve as test staff; verify single credit.
 - [ ] Configure an opening and application questions; submit, schedule interview, score, accept/deny. Test closed applicant DMs.
@@ -46,4 +46,19 @@ Use a separate test Discord application/server before enabling StaffOS on a prod
 - [ ] On desktop and mobile, check navigation, server switching, refresh, staff profiles and assignment forms.
 - [ ] Configure OAuth with the exact HTTPS callback URL. Verify owner and manager scopes and confirm data changes appear in Discord.
 - [ ] Confirm /health returns dashboardReady: true. If false, check Dashboard OAuth credentials and PORT.
-- [ ] Replace src/web/brand-logo.webp with the original logo if the exact bitmap is available, then redeploy.
+- [ ] Verify src/web/brand-logo.png is served as the StaffOS mark.
+
+
+## 2.0.0 live acceptance — required
+
+- [ ] Back up and restore a staging copy of the existing database; verify retained history, roles and settings without running two active replicas.
+- [ ] Install dependencies on Node 22.15+; npm run check, npm test, build Docker image and start canary deployment.
+- [ ] Use /autosetup on a fresh and existing staging guild. Change a candidate role/channel between review and Apply; confirm stale scan is rejected. Verify management access is still owner-only until selected.
+- [ ] Test V2 containers, section thumbnails/accessories, selects, error messages and modals in desktop and mobile Discord; test legacy fallback for long records and export files.
+- [ ] Publish application/support panel twice and confirm the same bot-owned message is updated. Verify ordinary members have no access to staff private data.
+- [ ] Reassign a submitted task; inspect preserved evidence as an authorized manager and verify daily overdue reminder behavior with alerts enabled and disabled.
+- [ ] Test accepted applicant already manually holding the role; verify onboarding can be marked complete without another Discord role grant. Test elevated role refusal.
+- [ ] Visit the dashboard in desktop and mobile browser. Test actual OAuth login, logout, session expiration, wrong origin/CSRF, role revocation, cross-guild access, server switch and retry request handling.
+- [ ] Verify both Postgres and JSON persistence if the deployment supports both; confirm /ready reports Discord readiness and /health reports HTTP liveness.
+- [ ] Verify /dev diagnostics is unavailable to ordinary administrators, non-allowlisted users and non-hub guilds.
+- [ ] Record actual live acceptance outcomes before using in a production community.

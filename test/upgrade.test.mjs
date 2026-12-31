@@ -103,7 +103,7 @@ test('dashboard HTTP security and mocked Discord login',async t=>{
   assert.equal((await (await fetch(sessionPath)).json()).authenticated,false);
   assert.equal((await fetch(statePath)).status,401);
   assert((await fetch(base+'/')).headers.get('content-security-policy').includes("default-src 'none'"));
-  const logo=await fetch(base+'/brand-logo');assert.equal(logo.status,200);assert.match(logo.headers.get('content-type'),/^image\/(svg\+xml|webp)$/);
+  const logo=await fetch(base+'/brand-logo');assert.equal(logo.status,200);assert.match(logo.headers.get('content-type'),/^image\/(svg\+xml|webp|png)$/);
   assert((await (await fetch(base+'/')).text()).includes('src="/brand-logo"'));
   assert.equal((await (await fetch(base+'/health')).json()).dashboardReady,true);
   let r=await fetch(base+'/auth/login',{redirect:'manual'});
@@ -119,5 +119,12 @@ test('dashboard HTTP security and mocked Discord login',async t=>{
   assert.equal((await fetch(actionPath,{method:'POST',headers:{cookie:sid,'content-type':'application/json'},body})).status,403);
   assert.equal((await fetch(actionPath,{method:'POST',headers:{cookie:sid,'content-type':'application/json',origin:settings.url,'x-staffos-csrf':ses.csrf},body})).status,200);
   assert.equal((await f.db.read(gid)).staff[staff].notes.length,1);
+  const retryBody=JSON.stringify({action:'note',uid:staff,body:'Retry-safe note'});
+  const retryHeaders={cookie:sid,'content-type':'application/json',origin:settings.url,'x-staffos-csrf':ses.csrf,'x-staffos-request-id':'test_request_12345678'};
+  assert.equal((await fetch(actionPath,{method:'POST',headers:retryHeaders,body:retryBody})).status,200);
+  assert.equal((await fetch(actionPath,{method:'POST',headers:retryHeaders,body:retryBody})).status,200);
+  assert.equal((await f.db.read(gid)).staff[staff].notes.length,2);
+  assert.equal((await fetch(actionPath,{method:'POST',headers:retryHeaders,body})).status,409);
+  assert.equal((await fetch(base+'/ready')).status,200);
   f.members.get(manager).roles=[];assert.equal((await fetch(statePath,{headers:{cookie:sid}})).status,403);
 });

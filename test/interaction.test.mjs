@@ -6,7 +6,7 @@ import path from 'node:path';
 import {registerHooks} from 'node:module';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'staffos-interaction-'));
 const file=path.join(root,'state.json');
-process.env.DATA_FILE=file;process.env.DISCORD_TOKEN='mock-token';delete process.env.DATABASE_URL;
+process.env.STAFFOS_COMPONENTS_V2='false';process.env.DATA_FILE=file;process.env.DISCORD_TOKEN='mock-token';delete process.env.DATABASE_URL;
 const hook=registerHooks({resolve(specifier,context,next){if(specifier==='discord.js')return {url:new URL('../scripts/fake-discord.mjs',import.meta.url).href,shortCircuit:true};return next(specifier,context);}});
 await import('../src/index.mjs');
 hook.deregister();
@@ -46,8 +46,9 @@ test('mock Discord interaction workflow, including permissions and durable state
   const before=await fs.readFile(file,'utf8').catch(()=>null);
   p=await cmd(ownerId,'autosetup');good(p);assert(p.payload.embeds[0].title.includes('Auto Setup scan'));
   assert.equal(await fs.readFile(file,'utf8').catch(()=>null),before,'scan does not write settings');
+  const scanArgs=p.payload.components.flatMap(r=>r.components).find(c=>c.custom_id?.startsWith('so|applysmart|scan|')).custom_id.split('|').slice(2);
   assert((await cmd(applicantId,'autosetup')).payload.embeds[0].title.includes('Unable'));
-  p=await click(ownerId,'applysmart',['scan']);good(p);assert(p.payload.embeds[0].title.includes('Server setup'));
+  p=await click(ownerId,'applysmart',scanArgs);good(p);assert(p.payload.embeds[0].title.includes('Server setup'));
   let detected=await state();assert.equal(detected.config.roles[managerRole].manager,false);assert.equal(detected.config.ticketCategory,cat);assert.equal(detected.config.reportsChannel,privateReports);
   assert.equal(detected.config.publicPanel,appChannel);
   p=await click(ownerId,'quickreview');good(p);assert(p.payload.embeds[0].title.includes('Ready to launch'));
@@ -126,4 +127,28 @@ test('guided setup, visual quota editor, filters and direct actions',async()=>{
   p=await click(applicantId,'wizard',[1]);assert(p.payload.embeds[0].title.includes('Unable'));
   p=await click(managerId,'inboxfilter',[],['task']);good(p);assert(p.payload.embeds[0].description.includes('Assignments'));
 });
+test('modern private Discord interaction uses valid V2 and keeps actions',async()=>{
+ process.env.STAFFOS_COMPONENTS_V2='true';
+ try{
+  const p=await cmd(ownerId,'staffos');
+  assert.equal(p.payload.flags,32768);assert.deepEqual(p.payload.embeds,[]);
+  assert.equal(p.payload.components[0].type,17);
+  const all=p.payload.components.flatMap(x=>x.components.flatMap(c=>c.type===1?c.components:[c]));
+  assert(all.some(x=>x.custom_id==='so|team'));
+  assert(all.some(x=>x.custom_id==='so|setup'));
+  assert(!JSON.stringify(p.payload).includes('Unable to complete'));
+  const q=await cmd(applicantId,'setup');assert.equal(q.payload.flags,32768);assert(JSON.stringify(q.payload).includes('Owner access required'));
+ }finally{process.env.STAFFOS_COMPONENTS_V2='false';}
+});
 test.after(async()=>{await fs.rm(file,{force:true});await fs.rmdir(root);});
+test('modern public panel is published once and updated in place',async()=>{
+ const ch=guild.channels.cache.get(appChannel);let sends=0,edits=0,current=null;
+ ch.messages={fetch:async()=>current};
+ ch.send=async payload=>{sends++;current={id:'500000000000000001',author:{id:client.user.id},flags:{has:v=>v===32768},payload,edit:async next=>{edits++;current.payload=next;return current;}};return current;};
+ process.env.STAFFOS_COMPONENTS_V2='true';
+ try{
+  await click(ownerId,'postpanel');assert.equal(sends,1);assert.equal(current.payload.flags,32768);assert(!('embeds' in current.payload));
+  await click(ownerId,'postpanel');assert.equal(sends,1);assert.equal(edits,1);assert.equal(current.payload.flags,32768);
+  assert.equal((await state()).config.publicPanelMessage.id,current.id);
+ }finally{process.env.STAFFOS_COMPONENTS_V2='false';}
+});

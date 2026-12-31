@@ -1,5 +1,20 @@
 # StaffOS Roadmap & Release Notes
 
+## 2.0.0 — Compatibility-preserving product overhaul
+
+- **Discord UI:** Modern Components V2 containers, text displays, separators and section accessories on private panels and public recruitment/support panels. Electric purple branding, fewer decorative emoji, streamlined settings selector, and actionable Home metrics. Legacy embeds remain for large records, public hub guides and compatibility. Component IDs and command names remain intact.
+- **Auto Setup:** Refreshes roles and channels, examines role hierarchy/name patterns, cached memberships and private/public visibility, displays cached member coverage and management candidates. It does not create roles, grant manager access or change Discord permissions. The reviewed scan is bound to a fingerprint; stale/forged or changed suggestions fail closed. Valid destinations and existing role settings are preserved.
+- **Control Center:** One /staffos entry point; active staff, pending requests, applications, overdue tasks and staff reviews scoped to authorized managers. Existing advanced features remain accessible. Owner-only settings and actual configuration status are clearer.
+- **Staff profiles:** Responsibilities, completed work, approved inactivity, training completion, quotas and promotion progress. Private notes, evaluations and discipline remain limited to authorized managers. Personal staff view and existing history are retained.
+- **Task workflows:** Eligible staff-only reassignment; durable assignment, submission, review, revision and reassignment history. Reassigning does not discard prior evidence; only managers can inspect that history. Open overdue tasks trigger at most one grouped reminder per active staff member per UTC day when alerts are on. A failed DM is recorded as not delivered, not successful. Existing recurring task behavior, completion verification and quota deduplication remain.
+- **Recruitment:** Existing custom openings, questions, interviews, evaluation and accept/deny workflows are preserved. Accepted applicant onboarding can recognize an already manually assigned configured role instead of treating that as a failed auto-assignment. Elevated roles remain manual-only.
+- **Web dashboard:** Actual provided logo, black/white/electric-purple styling, simpler Home/navigation labels, real management inbox breakdown, clearer readiness and scan review, task history, selected-server persistence, and background refresh when not editing. Same database, permissions and data as Discord. Existing OAuth PKCE, state, secure cookies, CSRF and server isolation retained. Request references deduplicate browser retry submissions within one active session; conflicting references are refused.
+- **Developer:** Existing official hub creation, panel relocation and heartbeat status preserved. /dev diagnostics provides allowlisted, hub-only readiness/storage information and recent sanitized error references. Hub guide instructions point at /staffos.
+- **Security/reliability:** Early acknowledgment for modal submissions and selected non-modal actions; bounded in-process duplicate interaction detection; safer own-property record lookup; validation of public/report channel visibility and quota module status; private report delivery fails closed when privacy cannot be verified; serialized publishing avoids repeat public panels; additive database hydration; invalid recurring intervals pause instead of blocking maintenance; /ready endpoint.
+- **Compatibility:** Existing command names, environment variables, JSON/PostgreSQL storage, and role assignments preserved. The optional STAFFOS_COMPONENTS_V2 variable defaults on; set false for new legacy-rendered responses if a deployment encounters a client/API compatibility issue. Existing V2 messages cannot be converted back to embeds.
+
+
+
 ## 1.5.0 - Discord usability and Auto Setup
 
 - One /staffos command opens the appropriate owner, manager or staff home.

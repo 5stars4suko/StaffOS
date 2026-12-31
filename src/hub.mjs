@@ -7,7 +7,7 @@ import { recordHeartbeat,statusPayload } from './status.mjs';
 export { HUB_ROLES,HUB_CATEGORIES } from './hub-brand.mjs';
 
 const snowflake=/^\d{16,22}$/;
-export const DEV_COMMAND={name:'dev',description:'StaffOS developer tools (official hub only)',dm_permission:false,default_member_permissions:'8',options:[{type:1,name:'hub-setup',description:'Preview and provision the official StaffOS hub'},{type:1,name:'panel',description:'Post or relocate any official hub panel'}]};
+export const DEV_COMMAND={name:'dev',description:'StaffOS developer tools (official hub only)',dm_permission:false,default_member_permissions:'8',options:[{type:1,name:'hub-setup',description:'Preview and provision the official StaffOS hub'},{type:1,name:'panel',description:'Post or relocate any official hub panel'},{type:1,name:'diagnostics',description:'View service readiness and diagnostic references'}]};
 export function hubConfig(env=process.env){
   const guildId=String(env.STAFFOS_HUB_GUILD_ID??'').trim();
   const ids=String(env.STAFFOS_DEVELOPER_IDS??'').split(',').map(x=>x.trim()).filter(Boolean);

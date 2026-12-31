@@ -1,7 +1,7 @@
 import {txt,row} from './ui.mjs';
 import {statusPayload,STATUS_TITLE} from './status.mjs';
 
-export const HUB_BRAND_REVISION='1.3.0';
+export const HUB_BRAND_REVISION='2.0.0';
 export const HUB_ROLES=[
   {key:'developer',name:'StaffOS Developer',color:0xA78BFA},
   {key:'admin',name:'StaffOS Administrator',color:0xF4BF75},
@@ -94,9 +94,9 @@ export function guidePayloads({guildId,channels,botId,flags,avatar}){
     ],[add(),go('Read setup guide','quickstart','🧭')],PURPLE,true),
     quickstart:guide('Your first five minutes','Follow these steps in your own Discord server. You don’t need to memorize a long list of commands.',[
       field('1. Add the bot',ref('install')+' → select a server.'),
-      field('2. Run `/setup`','Press Auto Setup to scan existing staff roles and channels. Apply matches and fill any missing required settings.'),
+      field('2. Run `/setup`','Press Auto Setup to scan existing staff roles and channels. Review the displayed matches, confirm them, and select management roles separately. Fill missing settings before launching.'),
       field('3. Choose managers','Only give management access to trusted configured roles. Activate StaffOS and sync your staff.'),
-      field('4. Open `/manage`','Open the home panel. Set a weekly goal, assign a task, or open staff applications.'),
+      field('4. Open `/staffos`','Open the home panel. Set a weekly goal, assign a task, or open staff applications.'),
       field('5. Introduce the team','Staff use `/staff`; applicants use `/apply`. Use `/help` to learn features.')
     ],[add(),go('Questions?','faq','📚'),go('Get help','help','🙋')],TEAL),
     announcements:guide('StaffOS announcements','Official product news and important community announcements are posted here. Keep an eye on '+ref('changelog')+' for release details.'),
@@ -119,10 +119,10 @@ export function guidePayloads({guildId,channels,botId,flags,avatar}){
     ],[go('Get help','help','🙋')],AMBER),
     faq:guide('Frequently asked questions','Quick answers to common StaffOS questions.',[
       field('I just added StaffOS. What now?','The server owner runs `/setup`. Use Auto Setup and review the suggestions.'),
-      field('How do I manage my staff?','Open `/manage` and choose the action you need. Staff members use `/staff`.'),
+      field('How do I manage my staff?','Open `/staffos` and choose the action you need. Staff members use `/staff`.'),
       field('Why can’t I change a role?','Check configured management access, role hierarchy and bot permissions. Elevated roles must be assigned manually.'),
       field('How do I enable a feature?','The server owner can adjust modules in Settings. Enable only the tools your team needs.'),
-      field('Where is the web dashboard?','It appears in `/manage` if the bot host has enabled the optional web dashboard.')
+      field('Where is the web dashboard?','It appears in `/staffos` if the bot host has enabled the optional web dashboard.')
     ],[go('Quick start','quickstart','🧭'),go('Get help','help','🙋')],TEAL)
   };
 }

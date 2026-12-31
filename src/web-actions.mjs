@@ -1,10 +1,12 @@
 import * as D from './domain.mjs';
 import { createAssignment,changeRecurring } from './recurring.mjs';
-import { detectStructure,STARTER } from './onboarding.mjs';
+import { recordTaskEvent,reassignTask } from './tasks.mjs';
+import { queueEntries } from './ui.mjs';
+import { detectStructure,channelStatus,STARTER } from './onboarding.mjs';
 const {MODULES,METRICS,clean,now,date,shift,week,id,int,validDate,managerScope,roleFor,canRole,canPerson,progress,streak,activeStrikes,syncStaff,log,addCredit,snapshotWeek}=D;
 const insist=(x,m='Action not available.')=>{if(!x)throw Error(m);return x;};
 const text=(v,n,label='Value',required=true)=>{const x=clean(v,n);if(required)insist(x,label+' is required.');return x;};
-const rec=(map,k)=>insist(map?.[k],'Record not found.');
+const rec=(map,k)=>insist(map&&Object.hasOwn(map,k)&&map[k],'Record not found.');
 const bool=v=>v===true;
 const memberRoleIds=m=>Array.isArray(m?.roles)?m.roles:[...(m?.roles?.cache?.keys()??[])];
 const moduleOn=(s,k)=>insist(s.config.modules[k],MODULES[k]+' is disabled. Enable it in Settings first.');
@@ -31,13 +33,13 @@ export function webSnapshot(c,s,flags){
   const openings=Object.values(s.openings).filter(x=>canRole(s,scope,x.role));
   const training=Object.values(s.training).filter(x=>canRole(s,scope,x.role));
   const weekly=Object.values(s.reports).sort((a,b)=>b.week.localeCompare(a.week)).map(r=>({week:r.week,posted:r.posted,people:Object.entries(r.people).filter(([u,x])=>u!==c.uid&&canRole(s,scope,x.role)).map(([uid,p])=>({uid,name:named(c,uid),...p}))}));
-  const inbox=D.inbox(s,scope,c.uid).map(x=>({...x}));
+  const inbox=queueEntries(s,scope,c.uid).map(x=>({...x}));
   const guildRoles=c.owner?[...c.guild.roles.cache.values()].filter(r=>r.id!==c.guild.id&&!r.managed).map(r=>({id:r.id,name:r.name,position:r.position})).sort((a,b)=>b.position-a.position):[];
   const guildChannels=c.owner?[...c.guild.channels.cache.values()].filter(x=>x.type===0||x.type===4).map(x=>({id:x.id,name:x.name,type:x.type,private:x.type===0&&x.permissionsFor?.(c.guild.roles.everyone)?!x.permissionsFor(c.guild.roles.everyone).has(flags.ViewChannel):false})):[]; 
-  return {guild:{id:c.guild.id,name:c.guild.name},actor:{uid:c.uid,owner:c.owner,staffActive:!!s.staff[c.uid]?.active,scope:scope.global?'Server-wide':scope.department},configured:s.configured,
-    config:{modules:s.config.modules,...(c.owner?{reportsChannel:s.config.reportsChannel,ticketCategory:s.config.ticketCategory,publicPanel:s.config.publicPanel,handbook:s.config.handbook,promotionWeeks:s.config.promotionWeeks,strikeLimit:s.config.strikeLimit,trialDays:s.config.trialDays,reportHour:s.config.reportHour,alerts:s.config.alerts}: {})},
+  return {generatedAt:now(),guild:{id:c.guild.id,name:c.guild.name},actor:{uid:c.uid,owner:c.owner,staffActive:!!s.staff[c.uid]?.active,scope:scope.global?'Server-wide':scope.department},configured:s.configured,
+    config:{modules:s.config.modules,...(c.owner?{reportsChannel:s.config.reportsChannel,ticketCategory:s.config.ticketCategory,publicPanel:s.config.publicPanel,handbook:s.config.handbook,lastRosterSync:s.config.lastRosterSync??null,promotionWeeks:s.config.promotionWeeks,strikeLimit:s.config.strikeLimit,trialDays:s.config.trialDays,reportHour:s.config.reportHour,alerts:s.config.alerts}: {})},
     roles,staff,applications:s.config.modules.applications?applications:[],tasks:s.config.modules.tasks?tasks:[],recurring:s.config.modules.tasks?recurring:[],leave:s.config.modules.leave?leave:[],reports:s.config.modules.discipline?reports:[],tickets:s.config.modules.tickets?tickets:[],openings:s.config.modules.applications?openings:[],training:s.config.modules.training?training:[],weekly:s.config.modules.reports?weekly:[],inbox,metrics:METRICS,guildRoles,guildChannels,
-    smart:c.owner?detectStructure(c.guild,s,flags):null,audit:c.owner?s.audit.slice(-100).reverse():[]};
+    setup:c.owner?{validRoles:roles.filter(r=>c.guild.roles.cache.has(r.id)).length,missingRoles:roles.filter(r=>!c.guild.roles.cache.has(r.id)).map(r=>r.name),managers:roles.filter(r=>r.manager).length,responsibilities:roles.filter(r=>r.responsibilities?.trim()).length,goals:roles.filter(r=>Object.values(r.quotas??{}).some(v=>v>0)).length,channels:Object.fromEntries(['reportsChannel','ticketCategory','publicPanel'].map(k=>{const status=channelStatus(c.guild,s,k,flags);return [k,{valid:status.valid,reason:status.valid?'Ready':status.reason}];}))}:null,smart:c.owner?detectStructure(c.guild,s,flags):null,audit:c.owner?s.audit.slice(-100).reverse():[]};
 }
 async function syncTarget(c,uid,services){
   const m=await c.guild.members.fetch({user:uid,force:true}).catch(()=>null);
@@ -64,7 +66,13 @@ export async function webAction(c,action,b,services){
     if(action==='role_change'){moduleOn(s,'reviews');subject(c,s,uid);}
     else{moduleOn(s,'applications');insist(applicant(c,s,b.id).status==='accepted','Accept this application first.');}
     insist(b.confirm===true,'Confirm this role assignment first.');
-    await services.assignRole(c,uid,rid,action==='role_change');
+    if(action==='assign_applicant'){
+      insist(Object.hasOwn(s.config.roles,rid),'The position role is no longer configured.');
+      const current=await c.guild.members.fetch({user:uid,force:true}).catch(()=>null);
+      insist(current&&!current.user.bot,'Applicant is no longer a verifiable server member.');
+      if(memberRoleIds(current).includes(rid))await syncTarget(c,uid,services);
+      else await services.assignRole(c,uid,rid,false);
+    }else await services.assignRole(c,uid,rid,true);
     if(action==='assign_applicant')await db.tx(gid,x=>{rec(x.applications,b.id).roleAssigned=true;log(x,actor,'Accepted applicant role assigned (web)',b.id);});
     await services.dm(uid,'Your staff role in '+c.guild.name+' was updated through StaffOS. Use /staff for your profile.');
     return {message:'Role updated successfully.'};
@@ -76,17 +84,18 @@ export async function webAction(c,action,b,services){
   }
   if(action==='sync'){await services.roster(c.guild);return {message:'Staff roster refreshed.'};}
   if(action==='activate'){
-    await db.tx(gid,x=>{insist(Object.keys(x.config.roles).length,'Add staff roles first.');x.configured=true;log(x,actor,'StaffOS activated (web)');});
+    await db.tx(gid,x=>{insist(Object.keys(x.config.roles).some(r=>c.guild.roles.cache.has(r)),'Add at least one existing Discord staff role first.');x.configured=true;log(x,actor,'StaffOS activated (web)');});
     try{await services.roster(c.guild);return {message:'StaffOS activated and roster synced.'};}catch{return {message:'StaffOS activated; roster sync failed. Check Server Members Intent.'};}
   }
   if(action==='post_panel'){ownerOnly(c);return services.postPanel(c);}
   let channelSetting;
   if(action==='set_channel'){
     insist(['reportsChannel','ticketCategory','publicPanel'].includes(b.key),'Unknown channel setting.');
-    if(b.channel){const ch=await c.guild.channels.fetch(String(b.channel)).catch(()=>null);insist(ch&&ch.type===(b.key==='ticketCategory'?4:0),'Choose a valid channel.');if(b.key==='reportsChannel'){const perms=ch.permissionsFor(c.guild.roles.everyone);insist(perms&&!perms.has(flags.ViewChannel),'Reports require a verified private channel.');}channelSetting=ch.id;}
+    if(b.channel){const ch=await c.guild.channels.fetch(String(b.channel)).catch(()=>null);insist(ch&&ch.type===(b.key==='ticketCategory'?4:0),'Choose a valid channel.');if(b.key==='reportsChannel'){const perms=ch.permissionsFor(c.guild.roles.everyone);insist(perms&&perms.has(flags.ViewChannel)===false,'Reports require a verified private channel.');}if(b.key==='publicPanel')insist(ch.permissionsFor(c.guild.roles.everyone)?.has(flags.ViewChannel)===true,'Application panel requires a member-visible channel.');channelSetting=ch.id;}
     else channelSetting=null;
   }
   const smart=action==='smart'?detectStructure(c.guild,s,flags):null;
+  if(smart)insist(typeof b.scanId==='string'&&smart.scanId===b.scanId&&b.confirm===true,'Auto Setup scan changed. Refresh and confirm the new suggestions.');
   let notification=null,ticketClose=null,message='Changes saved.';
   await db.tx(gid,x=>{
     const scope=currentScope(c,x);insist(scope,'Management access required.');
@@ -94,20 +103,20 @@ export async function webAction(c,action,b,services){
     const stamp=()=>now();
     const person=u=>subject(c,x,u);
     if(action==='smart'||action==='add_roles'){
-      ownerOnly(c);const ids=action==='smart'?smart.roles.map(r=>r.id):b.roles;
+      ownerOnly(c);if(smart)insist(detectStructure(c.guild,x,flags).scanId===b.scanId,'Settings changed during review. Refresh the scan.');const ids=action==='smart'?smart.fresh.map(r=>r.id):b.roles;
       insist(Array.isArray(ids)&&ids.length<=25,'Select up to 25 roles.');
       const rs=ids.map(r=>c.guild.roles.cache.get(String(r))).filter(r=>r&&!r.managed&&r.id!==gid);
       for(const r of rs){if(!x.config.roles[r.id]&&Object.keys(x.config.roles).length<25)x.config.roles[r.id]={name:clean(r.name,100),rank:Math.max(1,r.position),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};}
-      if(smart)for(const [k,v] of Object.entries(smart.channels))if(!x.config[k])x.config[k]=v.id;
+      if(smart)for(const [k,v] of Object.entries(smart.channels))if(!channelStatus(c.guild,x,k,flags).valid)x.config[k]=v.id;
       log(x,actor,'Staff roles configured (web)',rs.map(r=>r.id).join(','));
     }else if(action==='edit_role'){
       ownerOnly(c);const r=rec(x.config.roles,b.role);r.rank=int(String(b.rank),1,10000,'Rank');r.department=text(b.department,60,'Department');r.manager=bool(b.manager);r.trial=bool(b.trial);r.responsibilities=text(b.responsibilities,900,'Responsibilities',false);r.target=lim(b.target??0,10000,'Staffing target');log(x,actor,'Role details changed (web)',b.role);
     }else if(action==='remove_role'){
       ownerOnly(c);insist(b.confirm===true,'Confirm removal first.');rec(x.config.roles,b.role);delete x.config.roles[b.role];for(const a of Object.values(x.openings))if(a.role===b.role)a.open=false;for(const [u,r] of Object.entries(x.staff))if(r.role===b.role)syncStaff(x,u,null);log(x,actor,'Role tracking removed (web)',b.role);
     }else if(action==='set_quota'){
-      ownerOnly(c);moduleOn(x,'quotas');const r=rec(x.config.roles,b.role);insist(METRICS[b.metric],'Unknown metric.');const target=lim(b.target,b.metric==='days'?7:['voice','shift'].includes(b.metric)?10080:10000,'Weekly target');r.quotas??={};if(target)r.quotas[b.metric]=target;else delete r.quotas[b.metric];log(x,actor,'Quota target updated (web)',b.role+' '+b.metric+'='+target);
+      ownerOnly(c);moduleOn(x,'quotas');const r=rec(x.config.roles,b.role);insist(Object.hasOwn(METRICS,b.metric),'Unknown metric.');const target=lim(b.target,b.metric==='days'?7:['voice','shift'].includes(b.metric)?10080:10000,'Weekly target');r.quotas??={};if(target)r.quotas[b.metric]=target;else delete r.quotas[b.metric];log(x,actor,'Quota target updated (web)',b.role+' '+b.metric+'='+target);
     }else if(action==='toggle_module'){
-      ownerOnly(c);insist(MODULES[b.module],'Unknown feature.');x.config.modules[b.module]=bool(b.enabled);log(x,actor,'Module changed (web)',b.module+' '+x.config.modules[b.module]);
+      ownerOnly(c);insist(Object.hasOwn(MODULES,b.module),'Unknown feature.');x.config.modules[b.module]=bool(b.enabled);log(x,actor,'Module changed (web)',b.module+' '+x.config.modules[b.module]);
     }else if(action==='preset'){
       ownerOnly(c);insist(['starter','full'].includes(b.preset)&&b.confirm===true,'Confirm a valid preset.');for(const k of Object.keys(MODULES))x.config.modules[k]=b.preset==='starter'?STARTER.includes(k):k!=='voice';log(x,actor,'Feature preset applied (web)',b.preset);
     }else if(action==='set_channel'){
@@ -123,7 +132,7 @@ export async function webAction(c,action,b,services){
     }else if(action==='evaluate'){
       moduleOn(x,'reviews');const r=person(b.uid);r.evaluations.push({at:stamp(),actor,score:int(String(b.score),0,10,'Score'),notes:text(b.notes,1500,'Feedback')});log(x,actor,'Evaluation created (web)',b.uid);notification=[b.uid,'You received a StaffOS evaluation in '+c.guild.name+'. Use /staff → History.'];
     }else if(action==='credit'){
-      moduleOn(x,'quotas');person(b.uid);insist(METRICS[b.metric]&&b.metric!=='days','Choose a valid metric.');const reason=text(b.reason,1000,'Evidence');addCredit(x,b.uid,b.metric,int(String(b.amount),1,100,'Amount'),'web:'+id());log(x,actor,'Verified credit (web)',b.uid+' '+b.metric+' '+reason);
+      moduleOn(x,'quotas');insist(person(b.uid).active,'Credits require an active staff member.');insist(Object.hasOwn(METRICS,b.metric)&&b.metric!=='days','Choose a valid metric.');const reason=text(b.reason,1000,'Evidence');addCredit(x,b.uid,b.metric,int(String(b.amount),1,100,'Amount'),'web:'+id());log(x,actor,'Verified credit (web)',b.uid+' '+b.metric+' '+reason);
     }else if(action==='trial'){
       moduleOn(x,'reviews');const r=person(b.uid);insist(r.trial?.status==='active','This member has no active trial.');insist(['passed','failed','extended'].includes(b.result),'Choose a trial outcome.');if(b.result==='extended')r.trial.due=shift(r.trial.due,int(String(b.days),1,90,'Extension days'));else r.trial.status=b.result;r.trial.note=text(b.reason,1000,'Feedback');r.trial.reviewer=actor;log(x,actor,'Trial reviewed (web)',b.uid);notification=[b.uid,'Your StaffOS trial in '+c.guild.name+' has been reviewed.'];
     }else if(action==='create_task'){
@@ -133,9 +142,9 @@ export async function webAction(c,action,b,services){
       if(b.result==='approve'){insist(t.status==='submitted','Wait for a staff submission.');t.status='completed';addCredit(x,t.uid,'tasks',1,'task:'+t.id);}
       else if(b.result==='return'){insist(t.status==='submitted','Task is not awaiting verification.');t.status='open';}
       else if(b.result==='cancel'){insist(['open','submitted'].includes(t.status),'Task already closed.');t.status='cancelled';}else throw Error('Choose a task decision.');
-      Object.assign(t,{note:reason,reviewedAt:stamp(),reviewedBy:actor});log(x,actor,'Task '+t.status+' (web)',t.id);notification=[t.uid,'Task '+t.title+' in '+c.guild.name+': '+t.status+'. '+reason];
+      Object.assign(t,{note:reason,reviewedAt:stamp(),reviewedBy:actor});recordTaskEvent(t,actor,t.status,reason);log(x,actor,'Task '+t.status+' (web)',t.id);notification=[t.uid,'Task '+t.title+' in '+c.guild.name+': '+t.status+'. '+reason];
     }else if(action==='task_reassign'){
-      moduleOn(x,'tasks');const t=rec(x.tasks,b.id);person(t.uid);insist(person(b.uid).active&&b.uid!==t.uid&&['open','submitted'].includes(t.status),'Choose another eligible staff member.');t.uid=b.uid;t.status='open';t.submission='';t.note='Reassigned by management';log(x,actor,'Task reassigned (web)',t.id);notification=[b.uid,'New StaffOS assignment: '+t.title];
+      moduleOn(x,'tasks');const t=rec(x.tasks,b.id);person(t.uid);insist(person(b.uid).active&&b.uid!==t.uid&&['open','submitted'].includes(t.status),'Choose another eligible staff member.');reassignTask(t,actor,b.uid);log(x,actor,'Task reassigned (web)',t.id);notification=[b.uid,'New StaffOS assignment: '+t.title];
     }else if(action==='recurrence'){
       const t=rec(x.recurringTasks,b.id);changeRecurring(x,t,actor,b.result,c.guild.ownerId,scope);
     }else if(action==='create_opening'){

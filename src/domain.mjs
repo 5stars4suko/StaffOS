@@ -32,7 +32,7 @@ export function initial() {
     schema:1, configured:false,
     config:{ roles:{}, modules:Object.fromEntries(Object.keys(MODULES).map(k=>[k,k!=='voice'])), reportsChannel:null, ticketCategory:null, publicPanel:null,
       handbook:'Welcome to the staff team! Ask your supervisor for your responsibilities.', promotionWeeks:3, strikeLimit:3, trialDays:14, reportHour:12, alerts:true, questions:['Why do you want to join the team?','What relevant experience do you have?','What is your availability?'], interviewQuestions:'Why do you want this position?\nHow would you handle a difficult member?\nHow would you respond to a rule violation?'},
-    staff:{}, applications:{}, openings:{}, tickets:{}, tasks:{}, leave:{}, reports:{}, training:{}, ledger:{}, ownReports:{}, audit:[], dedup:{}, voice:{}, notices:{}
+    staff:{}, applications:{}, openings:{}, tickets:{}, tasks:{}, leave:{}, reports:{}, training:{}, ledger:{}, ownReports:{}, audit:[], dedup:{}, voice:{}, notices:{}, recurringTasks:{}, taskReminders:{}
   };
 }
 export function staffRecord(s, uid, role=null) {
@@ -77,7 +77,7 @@ export function canPerson(s,scope,uid,actor) {
   return !!r && (scope.global || (r.active && canRole(s,scope,r.role)));
 }
 export function addCredit(s,uid,metric,amount=1,event=id(),t=Date.now(),markActive=true) {
-  if(!METRICS[metric] || metric==='days' || !Number.isInteger(amount) || amount<1) throw Error('Invalid credit.');
+  if(!Object.hasOwn(METRICS,metric) || metric==='days' || !Number.isInteger(amount) || amount<1) throw Error('Invalid credit.');
   if(!s.staff[uid]?.active) return false;
   if(s.dedup[event]) return false;
   const w=week(t);

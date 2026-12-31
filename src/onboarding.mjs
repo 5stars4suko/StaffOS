@@ -1,4 +1,5 @@
 import * as D from './domain.mjs';
+import { createHash } from 'node:crypto';
 import * as U from './ui.mjs';
 const {txt,row,button,primary,success,selector,role,channel,bar,back}=U;
 const f=(name,value,inline=false)=>({name,value,inline});
@@ -9,9 +10,9 @@ const skipWords=/(ping|notification|notify|former|retired|ex[- ]staff|staff alum
 const managerWords=/(owner|administrator|admin|head|manager|management|supervisor|lead)/i;
 const normalized=x=>String(x??'').replace(/[^a-z0-9]+/gi,' ').trim().toLowerCase();
 export function detectStructure(guild,s,flags={}){
-  const roles=[...(guild.roles?.cache?.values?.()??[])].filter(r=>r.id!==guild.id&&!r.managed&&roleWords.test(normalized(r.name))&&!skipWords.test(normalized(r.name))).sort((a,b)=>b.position-a.position).slice(0,25).map(r=>({id:r.id,name:r.name,rank:Math.max(1,r.position),manager:managerWords.test(r.name),tracked:!!s.config.roles[r.id]}));
+  const roles=[...(guild.roles?.cache?.values?.()??[])].filter(r=>r.id!==guild.id&&!r.managed&&roleWords.test(normalized(r.name))&&!skipWords.test(normalized(r.name))).sort((a,b)=>b.position-a.position||String(a.id).localeCompare(String(b.id))).slice(0,25).map(r=>({id:r.id,name:r.name,rank:Math.max(1,r.position),manager:managerWords.test(r.name),tracked:!!s.config.roles[r.id],members:[...(guild.members?.cache?.values?.()??[])].filter(m=>!m.user?.bot&&(Array.isArray(m.roles)?m.roles.includes(r.id):m.roles?.cache?.has(r.id))).length}));
   const found={};
-  const channels=[...(guild.channels?.cache?.values?.()??[])];
+  const channels=[...(guild.channels?.cache?.values?.()??[])].sort((a,b)=>String(a.id).localeCompare(String(b.id)));
   const everyone=guild.roles?.everyone;
   const hasFlag=(ch,perm)=>{try{const perms=ch.permissionsFor(everyone);return perms?!!perms.has(perm):null;}catch{return null;}};
   if(everyone&&flags.ViewChannel!==undefined){
@@ -21,7 +22,9 @@ export function detectStructure(guild,s,flags={}){
   }
   const category=channels.find(c=>c.type===4&&/(^|\s)(tickets?|support|help desk)(\s|$)/i.test(normalized(c.name)));if(category)found.ticketCategory={id:category.id,name:category.name};
   for(const k of Object.keys(found))if(channelStatus(guild,s,k,flags).valid)delete found[k];
-  return {roles,channels:found};
+  const fresh=roles.filter(r=>!r.tracked).slice(0,Math.max(0,25-Object.keys(s.config.roles).length));
+  const scanId=createHash('sha256').update(JSON.stringify({roles:fresh.map(({id,name,rank,manager})=>({id,name,rank,manager})),channels:found,existing:Object.keys(s.config.roles).sort(),destinations:['reportsChannel','ticketCategory','publicPanel'].map(k=>s.config[k]??null)})).digest('hex').slice(0,24);
+  return {roles,channels:found,fresh,scanId,cachedMembers:guild.members?.cache?.size??0,totalMembers:guild.memberCount??null};
 }
 export function smartPanel(s,suggestions){
   const roles=suggestions.roles;
@@ -98,21 +101,34 @@ export function setupStatus(guild,s,flags,url=null){
  const details=[
   f('Staff roles  |  Required',required?good+' '+valid.map(([id])=>role(id)).join(' / ')+(gone.length?'\n'+missing+' '+gone.length+' tracked role(s) no longer exist.':''):missing+' Select at least one existing staff role.'),
   f('Management access',good+' '+(managers.length?managers.map(([id])=>role(id)).join(' / ')+' + owner':'Owner only - safe default')),
+  f('Role responsibilities',valid.filter(([,r])=>r.responsibilities?.trim()).length+' of '+valid.length+' roles documented (optional)'),
   f('Weekly goals',!mod(s).quotas?'Not needed - feature is off':rolesWithGoals.length?good+' '+rolesWithGoals.length+' role(s) with targets':optional+' No weekly targets yet (optional)'),
+  f('Recruitment',!mod(s).applications?'Disabled':Object.values(s.openings).filter(x=>x.open).length+' open position(s) (optional)'),
+  f('Enabled features',Object.values(mod(s)).filter(Boolean).length+' of '+Object.keys(D.MODULES).length),
   f('Private reports channel',channelLine(guild,s,'reportsChannel',flags,mod(s).reports),true),
   f('Application / support panel',channelLine(guild,s,'publicPanel',flags,mod(s).applications||mod(s).tickets),true),
   f('Support ticket category',channelLine(guild,s,'ticketCategory',flags,mod(s).tickets),true)
  ];
  return txt('StaffOS | Server setup','**'+indicator+'**\n'+(live?'Your team can use StaffOS. Select any setting to change it.':required?'Your required role setting is ready. Launch now, or configure optional tools below.':'Run Auto Setup to find staff roles and channels, or choose roles yourself.')+'\nOnly staff roles are required to launch.',details,[
   row(primary('Auto Setup','autosetup'),...(live?[success('Open staff dashboard','manage')]:required?[success('Launch StaffOS','quickreview')]:[])),
-  row(button('Choose staff roles','choosequickroles'),button('Manage tracked roles','roles'),button('Who can manage?','quickmanagers')),
-  row(...(mod(s).quotas?[button('Weekly goals','quotaquick')]:[]),button('Reports channel','configurechannel','reportsChannel'),button('Application panel','configurechannel','publicPanel'),button('Ticket category','configurechannel','ticketCategory')),
-  row(button('Features','modules'),button('Handbook & rules','rules'),button('Advanced','advancedsettings'),...(live?[]:[button('Home','manage')])),
+  selector('Change a setting','settingpick',[
+   {value:'roles',label:'Staff roles & responsibilities',detail:valid.length+' tracked roles'},
+   {value:'quickmanagers',label:'Management access',detail:managers.length?managers.length+' management roles':'Owner only'},
+   ...(mod(s).quotas?[{value:'quotaquick',label:'Weekly goals',detail:rolesWithGoals.length+' configured roles'}]:[]),
+   ...(mod(s).applications&&live?[{value:'hirehub',label:'Staff recruitment',detail:Object.values(s.openings).filter(x=>x.open).length+' open positions'}]:[]),
+   {value:'configurechannel:reportsChannel',label:'Private reports channel',detail:channelStatus(guild,s,'reportsChannel',flags).valid?'Configured':'Not ready'},
+   {value:'configurechannel:publicPanel',label:'Application and support channel',detail:channelStatus(guild,s,'publicPanel',flags).valid?'Configured':'Not ready'},
+   {value:'configurechannel:ticketCategory',label:'Support ticket category',detail:channelStatus(guild,s,'ticketCategory',flags).valid?'Configured':'Not ready'},
+   {value:'modules',label:'Enabled features',detail:Object.values(mod(s)).filter(Boolean).length+' enabled'},
+   {value:'rules',label:'Handbook and rules',detail:'Training, promotion and report rules'},
+   {value:'advancedsettings',label:'Advanced settings',detail:'Permissions and troubleshooting'}
+  ]),
+  row(button('Choose staff roles','choosequickroles'),button('Launch checklist','gettingstarted'),...(live?[]:[button('Home','manage')])),
   ...dashboardLink(url)
- ],live?0x8B71D6:0xB994E8);
+ ],live?0x8E35F7:0xA46BFF);
 }
-export function autoSetupPanel(guild,s,flags){
- const suggestions=detectStructure(guild,s,flags),roles=Object.entries(s.config.roles).filter(([id])=>guild.roles.cache.has(id)),fresh=suggestions.roles.filter(r=>!r.tracked).slice(0,Math.max(0,25-Object.keys(s.config.roles).length));
+export function autoSetupPanel(guild,s,flags,url=null,bindScan=false){
+ const suggestions=detectStructure(guild,s,flags),roles=Object.entries(s.config.roles).filter(([id])=>guild.roles.cache.has(id)),fresh=suggestions.fresh;
  const found=Object.entries(suggestions.channels);
  const notFound=[];
  if(!roles.length&&!fresh.length)notFound.push('Staff roles - required. Choose an existing role manually.');
@@ -121,13 +137,14 @@ export function autoSetupPanel(guild,s,flags){
  if((mod(s).applications||mod(s).tickets)&&!channelStatus(guild,s,'publicPanel',flags).valid&&!suggestions.channels.publicPanel)notFound.push('Application / support panel channel - optional. Choose a member-visible text channel.');
  if(mod(s).tickets&&!channelStatus(guild,s,'ticketCategory',flags).valid&&!suggestions.channels.ticketCategory)notFound.push('Support ticket category - optional. Choose an existing category.');
  if(mod(s).quotas&&!roles.some(([,r])=>Object.values(r.quotas??{}).some(v=>v>0)))notFound.push('Weekly goals - optional. You decide the targets.');
- return txt('StaffOS | Auto Setup scan','Scanned existing Discord roles and channels. Review the matches below; nothing has changed yet.',[
+ return txt('StaffOS | Auto Setup scan','Review the proposed configuration. Nothing has changed. Manager access always requires a separate owner decision.',[
   f('Existing settings',roles.length+' tracked role(s) available. '+['reportsChannel','publicPanel','ticketCategory'].filter(k=>channelStatus(guild,s,k,flags).valid).length+' / 3 channel destinations ready.'),
-  f('Detected roles',fresh.length?fresh.map(r=>good+' '+role(r.id)).join('\n'):'No additional staff roles detected.'),
+  f('Detected roles',fresh.length?fresh.map(r=>good+' '+role(r.id)+' · '+r.members+' cached member(s)'+(r.manager?' · management candidate':'')).join('\n'):'No additional staff roles detected.'),
+  f('Member coverage',suggestions.cachedMembers+' cached'+(suggestions.totalMembers===null?'':' / '+suggestions.totalMembers+' server members')+'. Launch or Sync roster verifies the full staff roster.'),
   f('Detected channels',found.length?found.map(([k,v])=>good+' '+SMART_NAMES[k]+': '+channel(v.id)).join('\n'):'No additional channel matches.'),
   f('Still needs your attention',notFound.length?notFound.map(x=>optional+' '+x).join('\n'):good+' No missing enabled settings detected.'),
   f('Safe to apply','Adds suggested staff roles and fills missing or invalid channel destinations only. Does not grant manager access, change Discord permissions or create channels.')
- ],[row(...(fresh.length||found.length?[success('Apply matches','applysmart','scan')]:[]),button('Choose staff roles','choosequickroles'),button('Scan again','autosetup')),row(button('Back to setup','setup'))]);
+ ],[row(...(fresh.length||found.length?[success('Apply reviewed matches','applysmart','scan',...(bindScan?[suggestions.scanId]:[]))]:[]),button('Choose staff roles','choosequickroles'),button('Scan again','autosetup')),row(button('Back to setup','setup'))]);
 }
 export function quickReview(s,url=null,guild=null){
  const roles=Object.entries(s.config.roles).filter(([id])=>!guild||guild.roles.cache.has(id));
@@ -142,10 +159,12 @@ export function home(s,scope,uid,owner,url=null){
  if(!scope||!s.configured&&!owner)return U.manage(s,scope,uid,owner);
  if(!s.configured)return txt('StaffOS - Welcome','**Start here.** Choose your staff roles and launch StaffOS in two steps. Everything else is optional.',[],[row(primary('Start setup','setup'),button('Help','help')),...dashboardLink(url)]);
  const team=U.scopedStaff(s,scope,uid),q=U.queueEntries(s,scope,uid),next=nextStep(s,scope,uid,owner),p=team.map(([u])=>D.progress(s,u)).filter(x=>x.applicable);
+ const overdue=mod(s).tasks?Object.values(s.tasks).filter(t=>['open','submitted'].includes(t.status)&&t.due<D.date()&&D.canPerson(s,scope,t.uid,uid)).length:0;
+ const apps=q.filter(x=>x.kind==='app').length, reviews=q.filter(x=>x.kind==='person').length;
  return txt('StaffOS - Home','**'+next.title+'**\n'+next.body,[
-  f('Staff team',String(team.length),true),f('Needs review',String(q.length),true),...(mod(s).quotas?[f('Weekly goals',p.length?p.filter(x=>x.met).length+' / '+p.length+' met':'Not set',true)]:[])
+  f('Staff team',String(team.length)+' active',true),f('Needs review',String(q.length),true),...(mod(s).tasks?[f('Overdue tasks',overdue,true)]:[]),...(mod(s).applications?[f('Pending applications',apps,true)]:[]),...(mod(s).reviews?[f('Staff reviews',reviews,true)]:[]),...(mod(s).quotas?[f('Weekly goals',p.length?p.filter(x=>x.met).length+' / '+p.length+' met':'Not set',true)]:[])
  ],[
-  row(primary('Review requests ('+q.length+')','inbox'),button('Staff team','team')),
+  row(primary('Review requests ('+q.length+')','inbox'),button('Manage staff','team')),
   nav(isOn(s,'tasks',button('Tasks','workhub')),isOn(s,'quotas',button('Weekly goals','goalhub')),isOn(s,'applications',button('Staff applications','hirehub'))),
   ...(next.route&&next.route!=='inbox'&&next.route!=='team'?[row(primary('Set first weekly goal','nextstep'))]:[]),
   nav(button('More tools','tools'),ownerButton(owner,button('Settings','setup')),button('My profile','staff'),button('Help','help')),
