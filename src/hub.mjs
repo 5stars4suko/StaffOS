@@ -11,7 +11,7 @@ export const DEV_COMMAND={name:'dev',description:'StaffOS developer tools (offic
 export function hubConfig(env=process.env){
   const guildId=String(env.STAFFOS_HUB_GUILD_ID??'').trim();
   const ids=String(env.STAFFOS_DEVELOPER_IDS??'').split(',').map(x=>x.trim()).filter(Boolean);
-  if(!guildId&&!ids.length)return null;
+  if(!guildId)return null;
   if(!snowflake.test(guildId)||!ids.length||ids.some(x=>!snowflake.test(x)))throw Error('Set STAFFOS_HUB_GUILD_ID and STAFFOS_DEVELOPER_IDS (comma-separated Discord user IDs).');
   return {guildId,developerIds:new Set(ids)};
 }

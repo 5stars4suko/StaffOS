@@ -1,3 +1,14 @@
+# StaffOS 2.2.0 acceptance
+
+- Set STAFFOS_DEVELOPER_IDS with your own trusted account ID.
+- Test /setup, /autosetup and /sticky in a test guild that you do not own but have joined.
+- Verify owner audit records the actual developer ID.
+- Confirm private staff records, actual Discord privileged role changes and ownership audit do not become accessible from configuration access alone.
+- Leave the test guild: stale controls and web state/mutations must be denied.
+- If desired deploy website 1.1.0 and verify Discord sign-in with developer account. Existing website domain and variables stay the same.
+
+--- Prior checklist ---
+
 # Additional 2.1.0 checks
 
 - Update the existing bot Railway service; leave the independent website and current database alone.

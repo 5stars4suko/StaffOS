@@ -5,6 +5,7 @@ import { URL,URLSearchParams } from 'node:url';
 import { safeError } from './diagnostics.mjs';
 import { webSnapshot,webAction } from './web-actions.mjs';
 import { managerScope,roleFor,syncStaff,clean } from './domain.mjs';
+import { verifiedDeveloperMember } from './developer-access.mjs';
 
 const API='https://discord.com/api/v10';
 const token=()=>randomBytes(32).toString('base64url');
@@ -52,12 +53,12 @@ export async function startDashboard(config,services){
     if(!/^\d{16,22}$/.test(gid)||!session.guilds.includes(gid))throw err(403,'You do not have access to this server.');
     const guild=client.guilds.cache.get(gid);if(!guild)throw err(404,'StaffOS is not installed in this server.');
     const member=await guild.members.fetch({user:session.uid,force:true}).catch(()=>null);if(!member||member.user.bot)throw err(403,'Discord membership could not be verified.');
-    const owner=guild.ownerId===session.uid;let s=await db.read(gid);
+    const owner=guild.ownerId===session.uid,developer=!owner&&verifiedDeveloperMember(guild,session.uid,member,services.developerIds),canConfigure=owner||developer;let s=await db.read(gid);
     const rid=roleFor(s,roles(member));let scope=managerScope(s,rid,owner);
-    if(!scope||(!owner&&!s.configured))throw err(403,'Your Discord role is not configured for StaffOS management.');
+    if(!canConfigure&&(!scope||!s.configured))throw err(403,'Your Discord role is not configured for StaffOS management.');
     if((s.staff[session.uid]?.role??null)!==rid||!!s.staff[session.uid]?.active!==!!rid){await db.tx(gid,x=>syncStaff(x,session.uid,roleFor(x,roles(member))));s=await db.read(gid);scope=managerScope(s,roleFor(s,roles(member)),owner);}
-    if(!scope)throw err(403,'Your management access has changed.');
-    return {guild,member,owner,uid:session.uid,s,scope};
+    if(!scope&&!canConfigure)throw err(403,'Your management access has changed.');
+    return {guild,member,owner,developer,canConfigure,uid:session.uid,s,scope};
   }
   const server=http.createServer(async(req,res)=>{
     const head={
@@ -109,7 +110,7 @@ export async function startDashboard(config,services){
         if(!client.isReady())throw err(503,'StaffOS is connecting to Discord. Refresh in a moment.');
         const possible=session.guilds.filter(g=>client.guilds.cache.has(g));const results=[];
         // Bound concurrency; every guild is checked with live membership.
-        for(let n=0;n<possible.length;n+=5){const contexts=await Promise.all(possible.slice(n,n+5).map(g=>context(session,g).catch(()=>null)));for(const c of contexts)if(c)results.push({id:c.guild.id,name:c.guild.name,owner:c.owner,configured:c.s.configured});}
+        for(let n=0;n<possible.length;n+=5){const contexts=await Promise.all(possible.slice(n,n+5).map(g=>context(session,g).catch(()=>null)));for(const c of contexts)if(c)results.push({id:c.guild.id,name:c.guild.name,owner:c.owner,developer:c.developer,canConfigure:c.canConfigure,configured:c.s.configured});}
         return json(200,{guilds:results});
       }
       const match=/^\/api\/guild\/(\d{16,22})\/(state|action)$/.exec(path);

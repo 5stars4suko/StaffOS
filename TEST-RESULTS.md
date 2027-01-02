@@ -1,3 +1,9 @@
+# StaffOS 2.2.0 verification
+
+56/56 automated tests pass; syntax checks pass. New tests verify allowlist parsing and exact user identity, live member lookup, no config-only access to confidential data, delegated audit logs, denial after guild departure, sticky configuration, mocked OAuth guild switching and revoke, and actual mocked Discord settings interactions. No real Discord or Railway deployment was tested.
+
+--- Previous test history ---
+
 # StaffOS 2.1.0 verification
 
 - 50/50 automated tests passed (37 previous tests + 13 new focused and interaction tests), plus npm run check.

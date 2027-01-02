@@ -6,7 +6,7 @@ import path from 'node:path';
 import {registerHooks} from 'node:module';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'staffos-interaction-'));
 const file=path.join(root,'state.json');
-process.env.STAFFOS_COMPONENTS_V2='false';process.env.DATA_FILE=file;process.env.DISCORD_TOKEN='mock-token';delete process.env.DATABASE_URL;
+process.env.STAFFOS_DEVELOPER_IDS='100000000000000009';delete process.env.STAFFOS_HUB_GUILD_ID;process.env.STAFFOS_COMPONENTS_V2='false';process.env.DATA_FILE=file;process.env.DISCORD_TOKEN='mock-token';delete process.env.DATABASE_URL;
 const hook=registerHooks({resolve(specifier,context,next){if(specifier==='discord.js')return {url:new URL('../scripts/fake-discord.mjs',import.meta.url).href,shortCircuit:true};return next(specifier,context);}});
 await import('../src/index.mjs');
 hook.deregister();
@@ -182,4 +182,19 @@ test('Discord Auto Setup previews and explicitly synchronizes old configured ran
  assert.deepEqual(updated.config.roles[roleId].quotas,old.config.roles[roleId].quotas);
  // Replay is rejected after state changed.
  assert((await click(ownerId,'applyhierarchy',args)).payload.embeds[0].title.includes('Unable'));
+});
+
+test('allowlisted developer can change server configuration without ownership, loses access after departure, and cannot read private management records',async()=>{
+ const dev='100000000000000009';guild.members.cache.set(dev,makeMember(dev,[]));
+ const initial=await state(),settings=await cmd(dev,'setup');good(settings);assert(settings.payload.content.includes('Developer configuration access'));
+ good(await cmd(dev,'autosetup'));
+ good(await click(dev,'toggle',['wizard'],['voice']));let saved=await state();assert.equal(saved.config.modules.voice,!initial.config.modules.voice);
+ assert(saved.audit.some(x=>x.actor===dev&&x.action==='Developer configuration override'&&x.detail==='toggle'));
+ good(await modal(dev,'m_handbook',[],{body:'Developer-updated handbook'}));assert.equal((await state()).config.handbook,'Developer-updated handbook');
+ good(await modal(dev,'m_opening',[roleId],{title:'Helper',description:'Apply here',questions:'Why join?'}));assert(Object.values((await state()).openings).some(o=>o.createdBy===dev));
+ for(const route of ['team','archived','audit','recruit','reports','snapshot']){const r=await click(dev,route);assert(r.payload.embeds[0].title.includes('Unable'),route);}
+ const panel=await cmd(dev,'staffos');assert(panel.payload.embeds[0].title.includes('Server setup'));
+ guild.members.cache.delete(dev);
+ const rejected=await click(dev,'toggle',['wizard'],['voice']);assert(rejected.payload.embeds[0].title.includes('Unable'));
+ assert.equal((await state()).config.modules.voice,saved.config.modules.voice);
 });

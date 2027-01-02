@@ -1,8 +1,8 @@
-# StaffOS 2.1.0 — Staff management workspace
+# StaffOS 2.2.0 — Staff management workspace
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This release adds persistent sticky messages and Discord hierarchy-based rank detection and synchronization. The 2.0.0 control center, workflows, existing website API and stored data remain compatible. See RELEASE-NOTES.md, MIGRATION.md, TEST-RESULTS.md and DEPLOYMENT-CHECKLIST.md. Live Discord/Railway acceptance is required before production. No new token or destructive database migration is required.
+This release adds verified, allowlisted developer configuration access while retaining persistent sticky messages and Discord hierarchy-based rank synchronization. The 2.0.0 control center, workflows, existing website API and stored data remain compatible. See RELEASE-NOTES.md, MIGRATION.md, TEST-RESULTS.md and DEPLOYMENT-CHECKLIST.md. Live Discord/Railway acceptance is required before production. No new token or destructive database migration is required.
 
 ## Start here — Railway (recommended)
 
@@ -20,7 +20,7 @@ This release adds persistent sticky messages and Discord hierarchy-based rank de
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 2.1.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 2.2.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -39,16 +39,26 @@ Edit .env before starting. For local single-process testing, leave DATABASE_URL 
 
 | Command | Who | Purpose |
 |---|---|---|
-| /setup | Actual server owner | Setup, roles, permissions, module switches, channels, rules, portable configuration |
+| /setup | Server owner or verified allowlisted developer | Setup, roles, permissions, module switches, channels, rules, portable configuration |
 | /manage | Owner and configured managers | Staff team, management inbox, workflows, performance reports |
 | /staff | Members/staff | Personal profile, tasks, leave, training, strikes, history and support |
 | /apply | Members | Browse open positions, submit applications, check status |
 | /help | Everyone | Basic navigation and help |
 | /staffos | Everyone | Open the right home panel for your access |
-| /autosetup | Actual server owner | Scan real roles, Discord hierarchy and channels; review missing settings and rank changes |
-| /sticky | Actual server owner | Set, remove or list sticky messages in chosen text or announcement channels |
+| /autosetup | Server owner or verified allowlisted developer | Scan real roles, Discord hierarchy and channels; review missing settings and rank changes |
+| /sticky | Server owner or verified allowlisted developer | Set, remove or list sticky messages in chosen text or announcement channels |
 
 Every workflow is accessible through menus, buttons and forms. Management has direct category buttons, filtered inbox and lists. Staff have direct task, leave, training, shift and history buttons. Record lists show visible summaries and page controls. Saving an action refreshes the relevant panel instead of opening a separate confirmation page. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
+
+## Developer access to server settings
+
+Set STAFFOS_DEVELOPER_IDS in the bot Railway service to your Discord **user ID** (or a comma-separated list of trusted developer user IDs). If already configured for the official hub, keep the existing value. The configuration override works independently of STAFFOS_HUB_GUILD_ID.
+
+An allowlisted developer who is a current member of a server where StaffOS is installed can open /setup, /staffos, /autosetup and /sticky without being that server's owner. They can configure staff roles/ranks, management access, quotas, enabled features, channels, rules, openings, public panels, roster sync and sticky messages. Each successful delegated mutation is recorded under the developer's real user ID in the owner's audit history. Membership is fetched directly from the guild before delegated writes. Leaving the guild or losing allowlist authorization removes the override; an unavailable membership lookup fails closed.
+
+The override does **not** make the developer a Discord administrator or grant global access to staff profiles, private reports, applications, tickets, archived staff, tasks or the ownership audit. Ordinary management access remains based on the user's actual configured staff roles. However, configuration includes choosing manager roles, so only set the allowlist for highly trusted developers. The official /dev command remains hub-only and has its separate administrator gate.
+
+For the separate website, deploy StaffOS-Website 1.1.0 to your existing website service. The API now includes verified developer access separately from actual ownership. The updated UI shows delegated settings and recruitment openings without displaying private records to configuration-only developers. A Discord OAuth login is still required, and newly joined servers may require signing out and back in. Existing website 1.0.0 works normally for owners and managers, but does not show the new delegated settings UI.
 
 ## Sticky messages
 
@@ -66,7 +76,7 @@ Run /autosetup. StaffOS uses the real Discord role hierarchy: the higher a role 
 
 ## Existing 2.0 website and data
 
-Deploy this ZIP to your **existing bot service**, not the separate website service. Keep the current Railway database and all existing environment variables including DASHBOARD_URL, Discord OAuth settings, and website's BOT_BACKEND_URL. No schema migration or new variable is required. The separate website 1.0.0 continues to use the existing API; the new rank-sync button is available on Discord and on the bot's bundled dashboard. The separately deployed website does not receive a new UI in this update.
+Deploy this ZIP to your **existing bot service**, not the separate website service. Keep the current Railway database and all existing environment variables including DASHBOARD_URL, Discord OAuth settings, and website's BOT_BACKEND_URL. No schema migration or new variable is required. The website API is backward compatible. To use the new delegated settings UI and hierarchy sync on the separately deployed website, upgrade that service to StaffOS-Website 1.1.0.
 
 ## Guided setup and Smart Setup (improved in 1.2.0)
 

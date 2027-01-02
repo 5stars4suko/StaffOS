@@ -1,3 +1,9 @@
+# StaffOS 2.2.0 upgrade
+
+No database migration. Keep the same bot service, database, and existing environment. Add or reuse the existing STAFFOS_DEVELOPER_IDS variable with trusted Discord user IDs; remove an ID and redeploy to revoke allowlist access. STAFFOS_HUB_GUILD_ID remains optional and independent. Upgrade the separate website to 1.1.0 only if delegated access is needed in the web UI.
+
+--- Previous migration history ---
+
 # StaffOS 2.1.0 upgrade
 
 Back up the existing database, then deploy the new bot source to your existing bot service. Retain DATABASE_URL or persistent DATA_FILE, bot token, OAuth credentials, DASHBOARD_URL and all existing settings. Do not replace the separately deployed website or provision a new database.

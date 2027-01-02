@@ -1,3 +1,9 @@
+# StaffOS 2.2.0
+
+Verified developer settings access while a current server member; audit logging, no private record access unless normally authorized, and optional accompanying website 1.1.0. Existing database and environment remain compatible. 56 automated tests passed. Live Discord and Railway testing remains pending.
+
+--- Previous release notes ---
+
 # StaffOS 2.1.0
 
 New: persistent per-channel sticky messages, safe reposting, and reviewed Discord hierarchy rank synchronization. Existing bot and separate website remain compatible.
