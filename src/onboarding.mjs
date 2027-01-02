@@ -1,6 +1,7 @@
 import * as D from './domain.mjs';
 import { createHash } from 'node:crypto';
 import * as U from './ui.mjs';
+import { hierarchyRanks,hierarchyChanges } from './hierarchy.mjs';
 const {txt,row,button,primary,success,selector,role,channel,bar,back}=U;
 const f=(name,value,inline=false)=>({name,value,inline});
 export const STARTER=['quotas','tasks','leave','reviews','reports'];
@@ -10,7 +11,9 @@ const skipWords=/(ping|notification|notify|former|retired|ex[- ]staff|staff alum
 const managerWords=/(owner|administrator|admin|head|manager|management|supervisor|lead)/i;
 const normalized=x=>String(x??'').replace(/[^a-z0-9]+/gi,' ').trim().toLowerCase();
 export function detectStructure(guild,s,flags={}){
-  const roles=[...(guild.roles?.cache?.values?.()??[])].filter(r=>r.id!==guild.id&&!r.managed&&roleWords.test(normalized(r.name))&&!skipWords.test(normalized(r.name))).sort((a,b)=>b.position-a.position||String(a.id).localeCompare(String(b.id))).slice(0,25).map(r=>({id:r.id,name:r.name,rank:Math.max(1,r.position),manager:managerWords.test(r.name),tracked:!!s.config.roles[r.id],members:[...(guild.members?.cache?.values?.()??[])].filter(m=>!m.user?.bot&&(Array.isArray(m.roles)?m.roles.includes(r.id):m.roles?.cache?.has(r.id))).length}));
+  const ranks=hierarchyRanks(guild);
+  const candidates=[...(guild.roles?.cache?.values?.()??[])].filter(r=>r.id!==guild.id&&!r.managed&&roleWords.test(normalized(r.name))&&!skipWords.test(normalized(r.name))).sort((a,b)=>ranks.get(b.id)-ranks.get(a.id)).map(r=>({id:r.id,name:r.name,rank:ranks.get(r.id),manager:managerWords.test(r.name),tracked:!!s.config.roles[r.id],members:[...(guild.members?.cache?.values?.()??[])].filter(m=>!m.user?.bot&&(Array.isArray(m.roles)?m.roles.includes(r.id):m.roles?.cache?.has(r.id))).length}));
+  const roles=candidates.slice(0,25),rankChanges=hierarchyChanges(guild,s,ranks);
   const found={};
   const channels=[...(guild.channels?.cache?.values?.()??[])].sort((a,b)=>String(a.id).localeCompare(String(b.id)));
   const everyone=guild.roles?.everyone;
@@ -22,14 +25,14 @@ export function detectStructure(guild,s,flags={}){
   }
   const category=channels.find(c=>c.type===4&&/(^|\s)(tickets?|support|help desk)(\s|$)/i.test(normalized(c.name)));if(category)found.ticketCategory={id:category.id,name:category.name};
   for(const k of Object.keys(found))if(channelStatus(guild,s,k,flags).valid)delete found[k];
-  const fresh=roles.filter(r=>!r.tracked).slice(0,Math.max(0,25-Object.keys(s.config.roles).length));
-  const scanId=createHash('sha256').update(JSON.stringify({roles:fresh.map(({id,name,rank,manager})=>({id,name,rank,manager})),channels:found,existing:Object.keys(s.config.roles).sort(),destinations:['reportsChannel','ticketCategory','publicPanel'].map(k=>s.config[k]??null)})).digest('hex').slice(0,24);
-  return {roles,channels:found,fresh,scanId,cachedMembers:guild.members?.cache?.size??0,totalMembers:guild.memberCount??null};
+  const fresh=candidates.filter(r=>!r.tracked).slice(0,Math.max(0,25-Object.keys(s.config.roles).length));
+  const scanId=createHash('sha256').update(JSON.stringify({roles:fresh.map(({id,name,rank,manager})=>({id,name,rank,manager})),channels:found,rankChanges,existing:Object.keys(s.config.roles).sort(),destinations:['reportsChannel','ticketCategory','publicPanel'].map(k=>s.config[k]??null)})).digest('hex').slice(0,24);
+  return {roles,channels:found,fresh,rankChanges,scanId,cachedMembers:guild.members?.cache?.size??0,totalMembers:guild.memberCount??null};
 }
 export function smartPanel(s,suggestions){
   const roles=suggestions.roles;
   const free=Math.max(0,25-Object.keys(s.config.roles).length);
-  const fresh=roles.filter(r=>!r.tracked).slice(0,free);
+  const fresh=suggestions.fresh.slice(0,free);
   const actions=fresh.length||Object.keys(suggestions.channels).length;
   return txt('Smart Setup · Review what I found','I scanned role names, Discord role order, and relevant channel names. **These are suggestions, not permissions changes.** Review them before applying. Select managers yourself on the next screen.',[
     f('Suggested staff roles',fresh.map(r=>role(r.id)+' · Rank '+r.rank+(r.manager?' · possible manager':'')).join('\n')||'No untracked staff roles found. Choose roles manually if needed.'),
@@ -127,6 +130,7 @@ export function setupStatus(guild,s,flags,url=null){
   ...dashboardLink(url)
  ],live?0x8E35F7:0xA46BFF);
 }
+const linesFields=(name,lines,emptyText)=>{if(!lines.length)return [f(name,emptyText)];const groups=[];let part=[];for(const line of lines){if(part.join('\n').length+line.length+1>950){groups.push(part.join('\n'));part=[];}part.push(line);}if(part.length)groups.push(part.join('\n'));return groups.map((v,i)=>f(i?name+' (continued)':name,v));};
 export function autoSetupPanel(guild,s,flags,url=null,bindScan=false){
  const suggestions=detectStructure(guild,s,flags),roles=Object.entries(s.config.roles).filter(([id])=>guild.roles.cache.has(id)),fresh=suggestions.fresh;
  const found=Object.entries(suggestions.channels);
@@ -139,12 +143,13 @@ export function autoSetupPanel(guild,s,flags,url=null,bindScan=false){
  if(mod(s).quotas&&!roles.some(([,r])=>Object.values(r.quotas??{}).some(v=>v>0)))notFound.push('Weekly goals - optional. You decide the targets.');
  return txt('StaffOS | Auto Setup scan','Review the proposed configuration. Nothing has changed. Manager access always requires a separate owner decision.',[
   f('Existing settings',roles.length+' tracked role(s) available. '+['reportsChannel','publicPanel','ticketCategory'].filter(k=>channelStatus(guild,s,k,flags).valid).length+' / 3 channel destinations ready.'),
-  f('Detected roles',fresh.length?fresh.map(r=>good+' '+role(r.id)+' · '+r.members+' cached member(s)'+(r.manager?' · management candidate':'')).join('\n'):'No additional staff roles detected.'),
+  ...linesFields('Detected roles (Discord order)',fresh.map(r=>good+' '+role(r.id)+' | Rank '+r.rank+(r.manager?' | Manager candidate':'')),'No additional staff roles detected.'),
+  ...linesFields('Existing rank changes',suggestions.rankChanges.map(r=>role(r.id)+' | '+r.from+' → '+r.to),'Tracked staff ranks already match the Discord hierarchy.'),
   f('Member coverage',suggestions.cachedMembers+' cached'+(suggestions.totalMembers===null?'':' / '+suggestions.totalMembers+' server members')+'. Launch or Sync roster verifies the full staff roster.'),
   f('Detected channels',found.length?found.map(([k,v])=>good+' '+SMART_NAMES[k]+': '+channel(v.id)).join('\n'):'No additional channel matches.'),
   f('Still needs your attention',notFound.length?notFound.map(x=>optional+' '+x).join('\n'):good+' No missing enabled settings detected.'),
-  f('Safe to apply','Adds suggested staff roles and fills missing or invalid channel destinations only. Does not grant manager access, change Discord permissions or create channels.')
- ],[row(...(fresh.length||found.length?[success('Apply reviewed matches','applysmart','scan',...(bindScan?[suggestions.scanId]:[]))]:[]),button('Choose staff roles','choosequickroles'),button('Scan again','autosetup')),row(button('Back to setup','setup'))]);
+  f('Safe to apply','New ranks follow Discord role order. Apply matches keeps existing ranks; Apply & sync ranks also updates the listed ranks and may change StaffOS manager scope. Manager flags and Discord permissions remain unchanged.')
+ ],[row(...(fresh.length||found.length?[success('Apply reviewed matches','applysmart','scan',...(bindScan?[suggestions.scanId]:[]))]:[]),button('Choose staff roles','choosequickroles'),button('Scan again','autosetup')),row(...(suggestions.rankChanges.length?[primary('Apply & sync ranks','applyhierarchy','scan',...(bindScan?[suggestions.scanId]:[]))]:[]),button('Back to setup','setup'))]);
 }
 export function quickReview(s,url=null,guild=null){
  const roles=Object.entries(s.config.roles).filter(([id])=>!guild||guild.roles.cache.has(id));

@@ -1,3 +1,13 @@
+# StaffOS 2.1.0
+
+New: persistent per-channel sticky messages, safe reposting, and reviewed Discord hierarchy rank synchronization. Existing bot and separate website remain compatible.
+
+All 50 automated tests and syntax checks passed. The real Discord gateway and Railway deployment were not tested with live credentials. Run the deployment checklist in a test server before production use.
+
+Upgrade the existing bot service only. No new database or environment variables.
+
+--- 2.0.0 release notes retained below ---
+
 # StaffOS 2.0.0 — product overhaul
 
 Release candidate for existing StaffOS deployments. Use a staging Discord guild before upgrading a production community.

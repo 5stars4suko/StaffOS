@@ -1,3 +1,13 @@
+# Additional 2.1.0 checks
+
+- Update the existing bot Railway service; leave the independent website and current database alone.
+- Confirm eight base commands registered. Server Members Intent remains required; Message Content intent is not required.
+- In a test channel, verify bot View Channel, Send Messages and Read Message History. Run /sticky set as owner; have a member post; wait 15 seconds and verify the previous bot sticky disappears without deleting the member's message. Check /sticky status, restart bot, then remove it.
+- Run /autosetup on an existing configuration; review and apply existing rank changes. Verify managers can supervise only the configured lower-ranked roles in their allowed department. Verify no Discord role is moved or assigned.
+- Verify the existing separated website still signs in and loads bot data.
+
+--- Previous 2.0.0 release checklist follows ---
+
 # Deployment acceptance checklist
 
 Use a separate test Discord application/server before enabling StaffOS on a production community.

@@ -28,8 +28,8 @@ guild.channels.fetch=async id=>guild.channels.cache.get(id);
 guild.channels.create=async data=>{const id='300000000000000002',c={id,type:0,data,send:async()=>{},permissionOverwrites:{edit:async()=>{}}};guild.channels.cache.set(id,c);return c;};
 client.guilds.cache.set(guildId,guild);
 let sequence=0;
-const interact=async(user,kind,route,args=[],values=[],fields={})=>{
-  const i={id:'interaction-'+(++sequence),guild,guildId,user:{id:user},member:guild.members.cache.get(user),commandName:route,customId:['so',route,...args].join('|'),values,fields:{getTextInputValue:k=>fields[k]??''},inGuild:()=>true,isChatInputCommand:()=>kind==='command',isMessageComponent:()=>kind==='component',isModalSubmit:()=>kind==='modal',isFromMessage:()=>false,deferred:false,replied:false,
+const interact=async(user,kind,route,args=[],values=[],fields={},options={})=>{
+  const i={id:'interaction-'+(++sequence),guild,guildId,user:{id:user},member:guild.members.cache.get(user),commandName:route,options,customId:['so',route,...args].join('|'),values,fields:{getTextInputValue:k=>fields[k]??''},inGuild:()=>true,isChatInputCommand:()=>kind==='command',isMessageComponent:()=>kind==='component',isModalSubmit:()=>kind==='modal',isFromMessage:()=>false,deferred:false,replied:false,
     async deferReply(){this.deferred=true;},async deferUpdate(){this.deferred=true;},async reply(p){this.payload=p;this.replied=true;},async editReply(p){this.payload=p;},async showModal(p){this.modal=p;this.replied=true;}};
   await client.listeners('interactionCreate')[0](i);
   return i;
@@ -151,4 +151,35 @@ test('modern public panel is published once and updated in place',async()=>{
   await click(ownerId,'postpanel');assert.equal(sends,1);assert.equal(edits,1);assert.equal(current.payload.flags,32768);
   assert.equal((await state()).config.publicPanelMessage.id,current.id);
  }finally{process.env.STAFFOS_COMPONENTS_V2='false';}
+});
+
+test('sticky slash handler persists configuration before activation checks and denies non-owners',async()=>{
+ const id='300000000000000099',messages=new Map();let next=0,removed=[];
+ const ch={id,guildId,guild,type:0,permissionsFor:()=>({has:()=>true}),messages:{fetch:async id=>messages.get(id)}};
+ ch.send=async options=>{const mid='sticky-'+(++next);const m={id:mid,channelId:id,author:{id:client.user.id},delete:async()=>{removed.push(mid);messages.delete(mid);}};messages.set(mid,m);assert.equal(options.allowedMentions.parse.length,0);return m;};
+ guild.channels.cache.set(id,ch);
+ const sticky=(user,sub,message='')=>interact(user,'command','sticky',[],[],{}, {getSubcommand:()=>sub,getChannel:()=>ch,getString:()=>message});
+ assert((await sticky(managerId,'set','not allowed')).payload.embeds[0].title.includes('Unable'));
+ good(await sticky(ownerId,'set','Read the rules'));
+ assert.equal((await state()).stickies[id].content,'Read the rules');
+ good(await sticky(ownerId,'set','Updated rules'));
+ assert.deepEqual(removed,['sticky-1']);
+ assert.equal((await sticky(ownerId,'status')).payload.embeds[0].title,'Sticky messages');
+ good(await sticky(ownerId,'remove'));assert.equal((await state()).stickies[id],undefined);assert.deepEqual(removed,['sticky-1','sticky-2']);
+});
+test('Discord Auto Setup previews and explicitly synchronizes old configured ranks',async()=>{
+ const old=await state();
+ // Deliberately set the Helper above Manager in StaffOS, but not Discord.
+ good(await modal(ownerId,'m_roledetails',[roleId],{rank:'99',department:'General',responsibilities:'Retain this'}));
+ const scan=await cmd(ownerId,'autosetup');good(scan);
+ assert(scan.payload.embeds[0].fields.some(x=>x.name.startsWith('Existing rank changes')&&x.value.includes('99')));
+ const args=scan.payload.components.flatMap(r=>r.components).find(c=>c.custom_id?.startsWith('so|applyhierarchy|scan|')).custom_id.split('|').slice(2);
+ assert((await click(managerId,'applyhierarchy',args)).payload.embeds[0].title.includes('Unable'));
+ good(await click(ownerId,'applyhierarchy',args));const updated=await state();
+ assert(updated.config.roles[managerRole].rank>updated.config.roles[roleId].rank);
+ assert.equal(updated.config.roles[managerRole].manager,old.config.roles[managerRole].manager);
+ assert.equal(updated.config.roles[roleId].responsibilities,'Retain this');
+ assert.deepEqual(updated.config.roles[roleId].quotas,old.config.roles[roleId].quotas);
+ // Replay is rejected after state changed.
+ assert((await click(ownerId,'applyhierarchy',args)).payload.embeds[0].title.includes('Unable'));
 });

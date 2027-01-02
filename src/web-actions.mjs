@@ -3,6 +3,7 @@ import { createAssignment,changeRecurring } from './recurring.mjs';
 import { recordTaskEvent,reassignTask } from './tasks.mjs';
 import { queueEntries } from './ui.mjs';
 import { detectStructure,channelStatus,STARTER } from './onboarding.mjs';
+import { hierarchyRanks } from './hierarchy.mjs';
 const {MODULES,METRICS,clean,now,date,shift,week,id,int,validDate,managerScope,roleFor,canRole,canPerson,progress,streak,activeStrikes,syncStaff,log,addCredit,snapshotWeek}=D;
 const insist=(x,m='Action not available.')=>{if(!x)throw Error(m);return x;};
 const text=(v,n,label='Value',required=true)=>{const x=clean(v,n);if(required)insist(x,label+' is required.');return x;};
@@ -50,7 +51,7 @@ export async function webAction(c,action,b,services){
   // Recheck live actor roles before each request and re-evaluate scope within the database transaction.
   const {db,flags}=services;const gid=c.guild.id,actor=c.uid;
   let s=await db.read(gid);insist(currentScope(c,s),'Management access required.');
-  const ownerActions=['smart','add_roles','edit_role','remove_role','set_quota','toggle_module','preset','set_channel','rules','activate','sync','snapshot'];
+  const ownerActions=['smart','smart_hierarchy','add_roles','edit_role','remove_role','set_quota','toggle_module','preset','set_channel','rules','activate','sync','snapshot'];
   if(ownerActions.includes(action))ownerOnly(c);
   else insist(s.configured,'Activate StaffOS in Settings before managing records.');
   let target=null;
@@ -94,7 +95,8 @@ export async function webAction(c,action,b,services){
     if(b.channel){const ch=await c.guild.channels.fetch(String(b.channel)).catch(()=>null);insist(ch&&ch.type===(b.key==='ticketCategory'?4:0),'Choose a valid channel.');if(b.key==='reportsChannel'){const perms=ch.permissionsFor(c.guild.roles.everyone);insist(perms&&perms.has(flags.ViewChannel)===false,'Reports require a verified private channel.');}if(b.key==='publicPanel')insist(ch.permissionsFor(c.guild.roles.everyone)?.has(flags.ViewChannel)===true,'Application panel requires a member-visible channel.');channelSetting=ch.id;}
     else channelSetting=null;
   }
-  const smart=action==='smart'?detectStructure(c.guild,s,flags):null;
+  if(['smart','smart_hierarchy','add_roles'].includes(action))await c.guild.roles.fetch?.();
+  const smart=['smart','smart_hierarchy'].includes(action)?detectStructure(c.guild,s,flags):null;
   if(smart)insist(typeof b.scanId==='string'&&smart.scanId===b.scanId&&b.confirm===true,'Auto Setup scan changed. Refresh and confirm the new suggestions.');
   let notification=null,ticketClose=null,message='Changes saved.';
   await db.tx(gid,x=>{
@@ -102,13 +104,14 @@ export async function webAction(c,action,b,services){
     if(!ownerActions.includes(action)&&action!=='post_panel')insist(x.configured,'StaffOS setup is not complete.');
     const stamp=()=>now();
     const person=u=>subject(c,x,u);
-    if(action==='smart'||action==='add_roles'){
-      ownerOnly(c);if(smart)insist(detectStructure(c.guild,x,flags).scanId===b.scanId,'Settings changed during review. Refresh the scan.');const ids=action==='smart'?smart.fresh.map(r=>r.id):b.roles;
+    if(action==='smart'||action==='smart_hierarchy'||action==='add_roles'){
+      ownerOnly(c);if(smart)insist(detectStructure(c.guild,x,flags).scanId===b.scanId,'Settings changed during review. Refresh the scan.');const ids=smart?smart.fresh.map(r=>r.id):b.roles,ranks=hierarchyRanks(c.guild);
       insist(Array.isArray(ids)&&ids.length<=25,'Select up to 25 roles.');
       const rs=ids.map(r=>c.guild.roles.cache.get(String(r))).filter(r=>r&&!r.managed&&r.id!==gid);
-      for(const r of rs){if(!x.config.roles[r.id]&&Object.keys(x.config.roles).length<25)x.config.roles[r.id]={name:clean(r.name,100),rank:Math.max(1,r.position),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};}
+      for(const r of rs){if(!x.config.roles[r.id]&&Object.keys(x.config.roles).length<25)x.config.roles[r.id]={name:clean(r.name,100),rank:ranks.get(r.id),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};}
+      if(action==='smart_hierarchy')for(const r of smart.rankChanges)x.config.roles[r.id].rank=r.to;
       if(smart)for(const [k,v] of Object.entries(smart.channels))if(!channelStatus(c.guild,x,k,flags).valid)x.config[k]=v.id;
-      log(x,actor,'Staff roles configured (web)',rs.map(r=>r.id).join(','));
+      log(x,actor,action==='smart_hierarchy'?'Discord rank sync (web)':'Staff roles configured (web)',rs.map(r=>r.id).join(',')+(action==='smart_hierarchy'?' '+smart.rankChanges.map(r=>r.id+' '+r.from+' > '+r.to).join(', '):''));
     }else if(action==='edit_role'){
       ownerOnly(c);const r=rec(x.config.roles,b.role);r.rank=int(String(b.rank),1,10000,'Rank');r.department=text(b.department,60,'Department');r.manager=bool(b.manager);r.trial=bool(b.trial);r.responsibilities=text(b.responsibilities,900,'Responsibilities',false);r.target=lim(b.target??0,10000,'Staffing target');log(x,actor,'Role details changed (web)',b.role);
     }else if(action==='remove_role'){
@@ -173,6 +176,7 @@ export async function webAction(c,action,b,services){
       ownerOnly(c);moduleOn(x,'reports');snapshotWeek(x,shift(week(),-7));log(x,actor,'Weekly snapshot (web)');
     }else throw Error('Unknown action.');
   });
+  if(action==='smart_hierarchy'&&s.configured&&services.roster){try{await services.roster(c.guild);}catch{message+=' Run Sync staff roster to refresh memberships.';}}
   if(notification&&!await services.dm(...notification))message+=' Discord DM could not be delivered.';
   if(ticketClose)await services.closeTicket(c.guild,ticketClose).catch(()=>{});
   return {message};

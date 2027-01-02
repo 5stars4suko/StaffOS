@@ -1,3 +1,13 @@
+# StaffOS 2.1.0 verification
+
+- 50/50 automated tests passed (37 previous tests + 13 new focused and interaction tests), plus npm run check.
+- Verified with the fake Discord gateway and in-process fixtures: slash command authorization, configuration and replacement, status/removal, permission and channel validation, cooldown/coalescing, suppressing mentions and bot events, safe deletion, restart restoration, guild isolation, cleanup failures and persistence in the JSON-backed interaction harness.
+- Verified Discord-order ranks, tie ordering, custom-named existing roles, immutable preview, owner-only reviewed rank synchronization, unchanged manager flags/quotas/responsibilities, stale scans, and full panel visibility with 25 tracked roles. Existing API and route tests remain green.
+- New gateway intent, actual Discord channel send/delete, live Discord role positions and command registration, PostgreSQL and Railway were not live tested. This environment still uses mock Discord.js; no real bot token was used.
+- Known tradeoff: a hard process crash between Discord message publish and DB write can leave an extra message. Normal failure paths clean up the newly posted message where possible; pending cleanup is retried and blocks further duplicates. A single bot replica is required. Stickies follow human messages only, and may wait up to the cooldown. The independently deployed website UI is unchanged.
+
+--- Previous 2.0.0 audit and test history follows ---
+
 # Testing and audit report
 
 ## Verified environment

@@ -1,8 +1,8 @@
-# StaffOS 2.0.0 — Staff management workspace
+# StaffOS 2.1.0 — Staff management workspace
 
 Discord-native staff management for server owners. Built for Star Development / 5stars4suko.
 
-This compatibility-preserving major release upgrades the Discord UI, setup review, task lifecycle, web workspace and diagnostics while retaining existing staff workflows and data. See RELEASE-NOTES.md, MIGRATION.md, TEST-RESULTS.md and DEPLOYMENT-CHECKLIST.md. Live Discord/Railway acceptance is required before production. No new token or destructive database migration is required.
+This release adds persistent sticky messages and Discord hierarchy-based rank detection and synchronization. The 2.0.0 control center, workflows, existing website API and stored data remain compatible. See RELEASE-NOTES.md, MIGRATION.md, TEST-RESULTS.md and DEPLOYMENT-CHECKLIST.md. Live Discord/Railway acceptance is required before production. No new token or destructive database migration is required.
 
 ## Start here — Railway (recommended)
 
@@ -20,7 +20,7 @@ This compatibility-preserving major release upgrades the Discord UI, setup revie
 | DISCORD_GUILD_ID | Optional test server ID: registers commands immediately in that server. Remove for global commands. |
 | DATABASE_SSL | Optional, true only if required by database provider; default false |
 
-7. Deploy **one replica**. Look for "StaffOS 2.0.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
+7. Deploy **one replica**. Look for "StaffOS 2.1.0 ready" and the command registration message. A public URL is only needed if enabling the optional web dashboard. Keep the same persistent database when upgrading.
 8. Join the server as its **actual Discord owner**, run /setup, and follow the checklist below.
 
 Do not paste your token or database URL into Discord, support screenshots, or a public Git repository. Reset a token if exposed. Use a fresh app for testing rather than an existing application whose slash commands must be preserved; StaffOS replaces that application's global command list (or the configured test guild command list) at startup. If enabled, the official hub receives its own guild-scoped /dev command.
@@ -35,7 +35,7 @@ Install Node.js 22 LTS (22.15+). In the extracted folder:
 
 Edit .env before starting. For local single-process testing, leave DATABASE_URL empty and set DATA_FILE to a persistent path if desired. File mode writes ./data/staffos.json by default. For Railway, PostgreSQL is recommended; if using file mode, mount a persistent volume and point DATA_FILE to it. Never run multiple replicas on file mode.
 
-## 7 commands
+## 8 commands
 
 | Command | Who | Purpose |
 |---|---|---|
@@ -45,9 +45,28 @@ Edit .env before starting. For local single-process testing, leave DATABASE_URL 
 | /apply | Members | Browse open positions, submit applications, check status |
 | /help | Everyone | Basic navigation and help |
 | /staffos | Everyone | Open the right home panel for your access |
-| /autosetup | Actual server owner | Scan real roles and channels, review matches and missing settings |
+| /autosetup | Actual server owner | Scan real roles, Discord hierarchy and channels; review missing settings and rank changes |
+| /sticky | Actual server owner | Set, remove or list sticky messages in chosen text or announcement channels |
 
 Every workflow is accessible through menus, buttons and forms. Management has direct category buttons, filtered inbox and lists. Staff have direct task, leave, training, shift and history buttons. Record lists show visible summaries and page controls. Saving an action refreshes the relevant panel instead of opening a separate confirmation page. Staff and management views are ephemeral (private to the interaction user). The public panel is intentionally visible in the selected server channel.
+
+## Sticky messages
+
+Run /sticky set and choose a text or announcement channel and enter a message (Markdown, up to 2000 characters). The bot posts it immediately. When a human posts in that channel, StaffOS moves the sticky to the bottom by publishing the replacement and deleting only the previous bot-authored sticky. Bursts are coalesced with a 15-second minimum repost interval. It ignores bot, webhook and system messages and suppresses mentions.
+
+- /sticky set channel:#rules message:Read the rules before posting — creates or replaces the sticky in that channel.
+- /sticky status — lists configured channels and any pending cleanup.
+- /sticky remove channel:#rules — disables the sticky and removes the last bot message when possible.
+
+One sticky per channel, up to 25 per server. Settings and message IDs are stored in the existing database. The bot requires View Channel, Send Messages and Read Message History in the selected channel, but does not require Manage Messages merely to delete its own message. GuildMessages is a non-privileged gateway intent; Message Content is not required. Stickies are not reposted while the bot is offline; after restart they resume on new human activity. Do not run multiple active bot replicas.
+
+## Discord hierarchy ranks
+
+Run /autosetup. StaffOS uses the real Discord role hierarchy: the higher a role is in Server Settings > Roles, the greater its rank number. New proposed ranks are visible in the scan. Existing tracked roles, including custom-named roles, have their old and proposed rank listed. Select **Apply & sync ranks** to explicitly adopt the reviewed ranks. **Apply reviewed matches** still keeps existing ranks. This can change which staff a configured manager can supervise, but it does not grant management flags, change departments, roles, permissions, goals, or responsibilities. StaffOS never moves or assigns a Discord role during Auto Setup. If you reorder roles, rerun Auto Setup. Manually adding staff roles also uses the real hierarchy.
+
+## Existing 2.0 website and data
+
+Deploy this ZIP to your **existing bot service**, not the separate website service. Keep the current Railway database and all existing environment variables including DASHBOARD_URL, Discord OAuth settings, and website's BOT_BACKEND_URL. No schema migration or new variable is required. The separate website 1.0.0 continues to use the existing API; the new rank-sync button is available on Discord and on the bot's bundled dashboard. The separately deployed website does not receive a new UI in this update.
 
 ## Guided setup and Smart Setup (improved in 1.2.0)
 
@@ -59,7 +78,7 @@ In Role settings, choose **Set weekly quotas**, select a named metric, then ente
 
 - /setup → **Add staff roles**: select existing Discord roles (up to 25).
 - **Choose managers**: explicitly select supervising roles from the configured roles. Selecting a new list replaces the prior manager selection, and Use owner only clears manager access. Individual roles can also be toggled.
-- **Role settings**: set rank (higher is senior), department, manager access, trial status and role responsibilities. Example: Helper rank 10, Moderator rank 20, Admin rank 30 with manager enabled, Head Admin rank 40; department General or Moderation. Department "*" can supervise lower-ranked roles across departments.
+- **Role settings**: Auto Setup derives ranks from Discord; review and synchronize them as needed. Configure department, manager access, trial status and role responsibilities. Department "*" can supervise lower-ranked roles across departments.
 - Role settings → **Set weekly quotas**: select a named metric, enter its weekly target, and save. Zero removes the target. Optional advanced bulk edit accepts the old metric=number format.
 - Role settings → **Staffing target**: optional minimum number of active staff in that role. Daily management alerts highlight unfilled targets.
 - **Modules**: turn off what your server does not use. Voice tracking is off by default.

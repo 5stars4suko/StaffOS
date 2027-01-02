@@ -6,6 +6,8 @@ import { recordTaskEvent,reassignTask,overdueGroups,reserveTaskReminder,recordRe
 import * as D from './domain.mjs';
 import * as U from './ui.mjs';
 import * as O from './onboarding.mjs';
+import { hierarchyRanks } from './hierarchy.mjs';
+import { createStickyService,STICKY_COMMAND } from './sticky.mjs';
 import { dashboardConfig,dashboardDiagnosticConfig,startDashboard } from './web.mjs';
 import { REPEATS,createAssignment,generateRecurring,changeRecurring } from './recurring.mjs';
 import { DEV_COMMAND,hubConfig,createHubTool,canUseHub } from './hub.mjs';
@@ -20,8 +22,10 @@ if(!TOKEN)throw Error('Set DISCORD_TOKEN in Railway variables or .env.');
 const db=await createStore();
 let hubSettings=null;try{hubSettings=hubConfig();}catch(e){console.warn('Developer hub tools disabled:',e.message);}
 const hubTool=createHubTool({config:hubSettings,db,flags:PermissionFlagsBits,types:ChannelType});
-const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates],allowedMentions:{parse:[]}});
+const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildMessages],allowedMentions:{parse:[]}});
+const sticky=createStickyService({db,flags:PermissionFlagsBits,botId:()=>client.user?.id,onError:e=>console.warn('Sticky message:',safeError(e))});
 const commands=['setup','manage','staff','apply','help','staffos','autosetup'].map((name,i)=>({name,description:['Configure StaffOS (server owner)','Open the management dashboard','View your staff profile and tools','Browse staff openings','Learn how to use StaffOS','Open StaffOS - choose what you want to do','Scan server roles and channels for StaffOS setup'][i],dm_permission:false}));
+commands.push(STICKY_COMMAND);
 const ownerOf=i=>i.guild.ownerId===i.user.id;
 const memberRoles=m=>Array.isArray(m?.roles)?m.roles:[...(m?.roles?.cache?.keys()??[])];
 const field=(name,value,inline=false)=>({name,value,inline});
@@ -207,7 +211,7 @@ async function route(c,r,args=[],page=0) {
   if(r==='learnselect')return out(O.learn(s,i.values[0],scope,owner));
   if(r==='learn')return out(O.learn(s,a,scope,owner));
   if(r==='practice')return out(O.practice(a,b));
-  if(r==='setuproles'){requireOwner(c);return out(txt('Select staff roles','Select up to 25 existing roles. New roles use Discord position as their initial rank. They do not become managers until configured.',[],[entity(6,'Select staff roles','addroles',[],25),back('setup')]));}
+  if(r==='setuproles'){requireOwner(c);return out(txt('Select staff roles','Select up to 25 existing roles. New roles use their actual Discord hierarchy order as their initial rank. They do not become managers until configured.',[],[entity(6,'Select staff roles','addroles',[],25),back('setup')]));}
   if(r==='quickmanagers'){requireOwner(c);return out(U.managersPanel(s));}
   if(r==='stafftarget'){requireOwner(c);const x=get(s.config.roles,a);return showModal(c,'Minimum staffing target','m_target',[a],[['target','Minimum role members (0 = disabled)',{value:x.target??0}]]);}
   if(r==='roles'){requireOwner(c);return out(U.roles(s));}
@@ -375,12 +379,12 @@ async function mutate(c,r,args){
   await ack(i);
   const tx=fn=>db.tx(gid,s=>fn(s,scopeNow(c,s)));
   const ownerAction=()=>requireOwner(c);
-  const settings=new Set(['applysmart','applypreset','applystarterquota','addroles','setmanagers','clearmanagers','selectmanagers','m_target','activate','togglemanager','toggletrial','m_roledetails','m_role','m_metric','m_quota','confirmremove','toggle','setchannel','clearonechannel','confirmclearchannels','m_rules','m_handbook','m_interview','togglealerts','exportconfig','m_import']);
+  const settings=new Set(['applysmart','applyhierarchy','applypreset','applystarterquota','addroles','setmanagers','clearmanagers','selectmanagers','m_target','activate','togglemanager','toggletrial','m_roledetails','m_role','m_metric','m_quota','confirmremove','toggle','setchannel','clearonechannel','confirmclearchannels','m_rules','m_handbook','m_interview','togglealerts','exportconfig','m_import']);
   assert(c.s.configured||settings.has(r),'Ask the owner to activate StaffOS before using this feature.');
   let go='manage',message='Saved.',notify=null;
-  if(r==='applysmart'){
-    ownerAction();const suggestions=O.detectStructure(i.guild,c.s,PermissionFlagsBits);assert(a==='scan'&&b===suggestions.scanId,'The scan is out of date. Run /autosetup again and review current matches.');const verified={};for(const [k,v] of Object.entries(a==='quick'?{}:suggestions.channels)){const ch=await safeChannel(i.guild,v.id,k==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);if(k==='reportsChannel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)continue;if(k==='publicPanel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==true)continue;verified[k]=ch.id;}
-    await tx(s=>{assert(O.detectStructure(i.guild,s,PermissionFlagsBits).scanId===b,'Settings changed during review. Run /autosetup again.');for(const x of suggestions.fresh)if(!s.config.roles[x.id]&&Object.keys(s.config.roles).length<25)s.config.roles[x.id]={name:x.name,rank:x.rank,department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};for(const [k,v] of Object.entries(verified))if(!O.channelStatus(i.guild,s,k,PermissionFlagsBits).valid)s.config[k]=v;log(s,uid,'Smart setup suggestions applied');});go=a==='scan'?'setup':a==='quick'?'quickreview':['wizard',2];message=a==='scan'?'Auto Setup matches saved. Check the remaining settings below.':a==='quick'?'Staff roles selected. Confirm them before launch.':'Suggestions saved. Review your management roles next. No Discord role permissions were changed.';
+  if(r==='applysmart'||r==='applyhierarchy'){
+    ownerAction();await i.guild.roles.fetch();await i.guild.channels.fetch();const suggestions=O.detectStructure(i.guild,c.s,PermissionFlagsBits);assert(a==='scan'&&b===suggestions.scanId,'The scan is out of date. Run /autosetup again and review current matches.');const verified={};for(const [k,v] of Object.entries(a==='quick'?{}:suggestions.channels)){const ch=await safeChannel(i.guild,v.id,k==='ticketCategory'?ChannelType.GuildCategory:ChannelType.GuildText);if(k==='reportsChannel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==false)continue;if(k==='publicPanel'&&ch.permissionsFor(i.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel)!==true)continue;verified[k]=ch.id;}
+    await tx(s=>{assert(O.detectStructure(i.guild,s,PermissionFlagsBits).scanId===b,'Settings changed during review. Run /autosetup again.');for(const x of suggestions.fresh)if(!s.config.roles[x.id]&&Object.keys(s.config.roles).length<25)s.config.roles[x.id]={name:x.name,rank:x.rank,department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};if(r==='applyhierarchy')for(const x of suggestions.rankChanges)s.config.roles[x.id].rank=x.to;for(const [k,v] of Object.entries(verified))if(!O.channelStatus(i.guild,s,k,PermissionFlagsBits).valid)s.config[k]=v;log(s,uid,r==='applyhierarchy'?'Smart setup and Discord rank sync applied':'Smart setup suggestions applied',r==='applyhierarchy'?suggestions.rankChanges.map(x=>x.id+' '+x.from+' > '+x.to).join(', '):'');});let rosterFailed=false;if(r==='applyhierarchy'&&c.s.configured)await roster(i.guild).catch(e=>{rosterFailed=true;console.warn('Roster sync after hierarchy update:',safeError(e));});go=a==='scan'?'setup':a==='quick'?'quickreview':['wizard',2];message=r==='applyhierarchy'?'Auto Setup saved. StaffOS ranks now follow the Discord hierarchy. Manager flags are unchanged.'+(rosterFailed?' Roster sync failed; use Sync staff roster.':''):a==='scan'?'Auto Setup matches saved. Check the remaining settings below.':a==='quick'?'Staff roles selected. Confirm them before launch.':'Suggestions saved. Review your management roles next. No Discord role permissions were changed.';
   }else if(r==='applypreset'){
     ownerAction();assert(['starter','full'].includes(a),'Invalid preset.');await tx(s=>{for(const k of Object.keys(MODULES))s.config.modules[k]=a==='starter'?O.STARTER.includes(k):k!=='voice';log(s,uid,'Feature preset applied',a);});go=['wizard',3];message='Feature preset saved. Existing data is preserved.';
   }else if(r==='applystarterquota'){
@@ -388,9 +392,9 @@ async function mutate(c,r,args){
   }else if(r==='recurringchange'){
     await tx((s,scope)=>{const t=get(s.recurringTasks??{},a);changeRecurring(s,t,uid,b,i.guild.ownerId,scope);});go=['recurringview',a];message='Recurring schedule updated.';
   }else if(r==='addroles'){
-    ownerAction();const roles=i.values.map(x=>i.guild.roles.cache.get(x)).filter(x=>x&&x.id!==gid&&!x.managed);
+    ownerAction();await i.guild.roles.fetch();const ranks=hierarchyRanks(i.guild);const roles=i.values.map(x=>i.guild.roles.cache.get(x)).filter(x=>x&&x.id!==gid&&!x.managed);
     assert(roles.length>0,'Choose normal Discord roles, not integration roles.');
-    await tx(s=>{assert(new Set([...Object.keys(s.config.roles),...roles.map(x=>x.id)]).size<=25,'You may configure up to 25 staff roles.');for(const x of roles)s.config.roles[x.id]??={name:x.name,rank:Math.max(1,x.position),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};log(s,uid,'Staff roles configured',roles.map(x=>x.id).join(','));});
+    await tx(s=>{assert(new Set([...Object.keys(s.config.roles),...roles.map(x=>x.id)]).size<=25,'You may configure up to 25 staff roles.');for(const x of roles)s.config.roles[x.id]??={name:x.name,rank:ranks.get(x.id),department:'General',manager:false,trial:false,responsibilities:'',quotas:{}};log(s,uid,'Staff roles configured',roles.map(x=>x.id).join(','));});
     go=a==='quick'?'setup':a==='wizard'?['wizard',1]:'roles';message='Staff roles saved. Continue when ready.';
   }else if(r==='setmanagers'||r==='clearmanagers'){
     ownerAction();const selected=r==='clearmanagers'?[]:(i.values??[]);await tx(s=>{for(const rid of selected)assert(s.config.roles[rid],'Choose only configured staff roles.');for(const [rid,record] of Object.entries(s.config.roles))record.manager=selected.includes(rid);log(s,uid,'Management role selection saved',selected.join(','));});go=a==='wizard'?['wizard',2]:'quickmanagers';message=selected.length?'Management roles updated.':'Management is now owner-only.';
@@ -540,7 +544,7 @@ async function mutate(c,r,args){
   return notice(i,message,go);
 }
 const interactionSeen=new Map();
-const earlyAck=new Set(['setup','autosetup','smartsetup','manage','staff','staffos','team','sync','inbox','workhub','goalhub','hirehub','tools','tasks','taskpick','taskreassign','applysmart','applypreset','applystarterquota','addroles','setmanagers','clearmanagers','selectmanagers','activate','togglemanager','toggletrial','confirmremove','toggle','setchannel','postpanel','exportconfig','tasknewassignee','roleexecute','appassignconfirm','ticketclaim','recurringchange']);
+const earlyAck=new Set(['setup','autosetup','smartsetup','manage','staff','staffos','team','sync','inbox','workhub','goalhub','hirehub','tools','tasks','taskpick','taskreassign','applysmart','applyhierarchy','applypreset','applystarterquota','addroles','setmanagers','clearmanagers','selectmanagers','activate','togglemanager','toggletrial','confirmremove','toggle','setchannel','postpanel','exportconfig','tasknewassignee','roleexecute','appassignconfirm','ticketclaim','recurringchange']);
 client.on(Events.InteractionCreate, async i=>{
   if(!i.isChatInputCommand()&&!i.isMessageComponent()&&!i.isModalSubmit())return;
   if(!i.isChatInputCommand()&&!i.customId?.startsWith('so|'))return;
@@ -550,6 +554,24 @@ client.on(Events.InteractionCreate, async i=>{
   }
   try{
     if(!i.inGuild())throw Error('Use StaffOS inside a server.');
+    if(i.isChatInputCommand()&&i.commandName==='sticky'){
+      await ack(i);
+      assert(ownerOf(i),'Only the Discord server owner can configure sticky messages.');
+      const sub=i.options.getSubcommand();
+      if(sub==='set'){
+        const ch=i.options.getChannel('channel',true),result=await sticky.set(i.guild,i.user.id,ch.id,i.options.getString('message',true));
+        return await send(i,txt('Sticky message active','Posted in '+channel(ch.id)+'. StaffOS reposts it after human messages, no more than once every 15 seconds. Mentions are suppressed.'+(result.cleanupPending?' An older sticky could not be removed yet; cleanup is pending.':'')));
+      }
+      if(sub==='remove'){
+        const ch=i.options.getChannel('channel',true),result=await sticky.remove(i.guild,i.user.id,ch.id);
+        return await send(i,txt('Sticky message',result.removed?'Disabled in '+channel(ch.id)+'.'+(result.cleanupPending?' The old message could not be deleted. You can remove it manually.':' The previous sticky has been removed.'):'There is no sticky configured in '+channel(ch.id)+'.'));
+      }
+      if(sub==='status'){
+        const list=await sticky.status(i.guild,i.user.id);
+        return await send(i,txt('Sticky messages',list.length?list.map(r=>channel(r.channelId)+' — '+(r.cleanupPending?'Cleanup pending':'Active')+' · <t:'+Math.floor(r.lastPostedAt/1000)+':R>').join('\n'):'No sticky channels. Use /sticky set to configure one.',[],[],0x8B43EF));
+      }
+      throw Error('Unknown sticky action.');
+    }
     if(i.isChatInputCommand()&&i.commandName==='dev'){
       await ack(i);const sub=i.options.getSubcommand();
       if(sub==='diagnostics'){
@@ -579,6 +601,11 @@ client.on(Events.InteractionCreate, async i=>{
     else {const [,r,...args]=i.customId.split('|');await route(c,r,args);}
   }catch(e){await fail(i,e);}
 });
+client.on(Events.MessageCreate,m=>sticky.observe(m));
+client.on(Events.GuildCreate,g=>void sticky.restoreGuild(g).catch(e=>console.warn('Sticky startup:',safeError(e))));
+client.on(Events.GuildDelete,g=>sticky.forgetGuild(g.id));
+client.on(Events.GuildAvailable,g=>void sticky.restoreGuild(g).catch(e=>console.warn('Sticky startup:',safeError(e))));
+client.on(Events.ChannelDelete,ch=>void sticky.channelDeleted(ch).catch(e=>console.warn('Sticky channel cleanup:',safeError(e))));
 client.on(Events.GuildMemberUpdate,async (before,after)=>{if(after.user.bot)return;try{await db.tx(after.guild.id,s=>{if(s.configured)syncStaff(s,after.id,roleFor(s,memberRoles(after)));});}catch(e){console.error('Member update:',e.message);}});
 client.on(Events.GuildMemberAdd,async m=>{if(m.user.bot)return;try{await db.tx(m.guild.id,s=>{if(s.configured)syncStaff(s,m.id,roleFor(s,memberRoles(m)));});}catch(e){console.error('Member add:',e.message);}});
 client.on(Events.GuildMemberRemove,async m=>{try{await db.tx(m.guild.id,s=>{if(s.staff[m.id])syncStaff(s,m.id,null);});}catch(e){console.error('Member remove:',e.message);}});
@@ -702,14 +729,15 @@ async function statusTick(){
 client.once(Events.ClientReady,async c=>{
   console.log('StaffOS '+U.VERSION+' ready as '+c.user.tag+' • '+db.mode);
   try{
-    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(hubSettings?.guildId===g.id?[...commands,DEV_COMMAND]:commands);console.log('Registered seven guild commands (plus /dev if this is the official hub).');}
-    else {await c.application.commands.set(commands);console.log('Registered seven global commands.');}
+    if(process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(process.env.DISCORD_GUILD_ID);await g.commands.set(hubSettings?.guildId===g.id?[...commands,DEV_COMMAND]:commands);console.log('Registered '+commands.length+' guild commands (plus /dev if this is the official hub).');}
+    else {await c.application.commands.set(commands);console.log('Registered '+commands.length+' global commands.');}
     if(hubSettings&&hubSettings.guildId!==process.env.DISCORD_GUILD_ID){const g=await c.guilds.fetch(hubSettings.guildId);await g.commands.set(process.env.DISCORD_GUILD_ID?[...commands,DEV_COMMAND]:[DEV_COMMAND]);console.log('Registered /dev exclusively in the official hub.');}
   }catch(e){console.error('Command registration failed:',e.message);}
+  for(const guild of c.guilds.cache.values())await sticky.restoreGuild(guild).catch(e=>console.warn('Sticky startup:',safeError(e)));
   timer=setInterval(()=>void tick(),5*60000);void tick();
   if(hubSettings){statusTimer=setInterval(()=>void statusTick(),STATUS_INTERVAL_MS);void statusTick();}
 });
-async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);clearInterval(statusTimer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}client.destroy();await db.close();process.exit(0);}
+async function shutdown(){if(stopping)return;stopping=true;clearInterval(timer);clearInterval(statusTimer);if(dashboardServer){dashboardServer.closeAllConnections?.();await new Promise(resolve=>dashboardServer.close(()=>resolve()));}await sticky.stop();client.destroy();await db.close();process.exit(0);}
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
 const webConfig=dashboardSettings??dashboardDiagnosticConfig();
 if(webConfig){try{dashboardServer=await startDashboard(webConfig,{client,db,flags:PermissionFlagsBits,dm,roster,assignRole:async(w,u,r,remove)=>applyRole({...w,i:{guild:w.guild,member:w.member},gid:w.guild.id,s:await db.read(w.guild.id)},u,r,remove),offboard:webOffboard,postPanel:webPostPanel,closeTicket:webCloseTicket});}catch(e){dashboardSettings=null;console.error('Unable to start dashboard:',e.message);}}

@@ -32,7 +32,7 @@ export function initial() {
     schema:1, configured:false,
     config:{ roles:{}, modules:Object.fromEntries(Object.keys(MODULES).map(k=>[k,k!=='voice'])), reportsChannel:null, ticketCategory:null, publicPanel:null,
       handbook:'Welcome to the staff team! Ask your supervisor for your responsibilities.', promotionWeeks:3, strikeLimit:3, trialDays:14, reportHour:12, alerts:true, questions:['Why do you want to join the team?','What relevant experience do you have?','What is your availability?'], interviewQuestions:'Why do you want this position?\nHow would you handle a difficult member?\nHow would you respond to a rule violation?'},
-    staff:{}, applications:{}, openings:{}, tickets:{}, tasks:{}, leave:{}, reports:{}, training:{}, ledger:{}, ownReports:{}, audit:[], dedup:{}, voice:{}, notices:{}, recurringTasks:{}, taskReminders:{}
+    staff:{}, applications:{}, openings:{}, tickets:{}, tasks:{}, leave:{}, reports:{}, training:{}, ledger:{}, ownReports:{}, audit:[], dedup:{}, voice:{}, notices:{}, recurringTasks:{}, taskReminders:{}, stickies:{}
   };
 }
 export function staffRecord(s, uid, role=null) {

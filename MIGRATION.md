@@ -1,3 +1,13 @@
+# StaffOS 2.1.0 upgrade
+
+Back up the existing database, then deploy the new bot source to your existing bot service. Retain DATABASE_URL or persistent DATA_FILE, bot token, OAuth credentials, DASHBOARD_URL and all existing settings. Do not replace the separately deployed website or provision a new database.
+
+The store adds a missing top-level stickies map on load, then saves it on the next transaction. No SQL ALTER, export/import or reset is needed. Staff roles are not silently re-ranked; run /autosetup and explicitly choose Apply & sync ranks to synchronize previously configured roles. A rank synchronization can change internal management scope, so review the proposed old-to-new values.
+
+To roll back to 2.0.0, first remove configured stickies (so their messages are not stranded), restore the previous bot files and preserve the database. The saved rank values are intentional settings; revert them manually or restore your verified backup if needed. Never restore a database over newer important staff records without checking the consequences.
+
+--- Previous 2.0.0 upgrade notes follow ---
+
 # StaffOS 2.0.0 upgrade and migration
 
 ## Compatibility contract
